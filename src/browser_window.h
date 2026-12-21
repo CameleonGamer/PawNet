@@ -56,6 +56,8 @@ class BrowserWindow : public CefWindowDelegate {
   void OnWindowCreated(CefRefPtr<CefWindow> window) override;
   void OnWindowDestroyed(CefRefPtr<CefWindow> window) override;
   bool CanClose(CefRefPtr<CefWindow> window) override;
+  void OnThemeColorsChanged(CefRefPtr<CefWindow> window,
+                            bool chrome_theme) override;
   // Alloy style is required: Chrome style allows only one BrowserView per
   // window, and every tab is one.
   cef_runtime_style_t GetWindowRuntimeStyle() override {
@@ -88,6 +90,13 @@ class BrowserWindow : public CefWindowDelegate {
   // Adds or removes the active page from the bookmarks, and updates the star.
   void ToggleBookmarkForActiveTab();
   void UpdateBookmarkButton();
+  // A toolbar or find bar button, recoloured with the browser's colours.
+  CefRefPtr<CefLabelButton> ChromeButton(const std::string& text,
+                                         std::function<void()> on_press);
+  // Sets the theme colours used by the textfields and the window.
+  void ApplyThemeColors(CefRefPtr<CefWindow> window);
+  // Colours the toolbar buttons to match the toolbar colour.
+  void ApplyChromeColors();
   // Opens the tabs of the last session when that setting is on, and the home
   // page otherwise or when there were none.
   void OpenStartTabs();
@@ -118,6 +127,7 @@ class BrowserWindow : public CefWindowDelegate {
   CefRefPtr<CefPanel> content_;
   CefRefPtr<CefTextfield> address_bar_;
   CefRefPtr<CefLabelButton> bookmark_button_;
+  std::vector<CefRefPtr<CefLabelButton>> chrome_buttons_;
   CefRefPtr<CefPanel> find_bar_;
   CefRefPtr<CefTextfield> find_field_;
   CefRefPtr<CefLabelButton> find_count_;

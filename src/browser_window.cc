@@ -11,6 +11,7 @@
 
 #include "include/cef_app.h"
 #include "include/cef_command_line.h"
+#include "include/cef_color_ids.h"
 #include "include/cef_image.h"
 #include "include/cef_parser.h"
 #include "include/cef_task.h"
@@ -239,6 +240,30 @@ class PanelColorDelegate : public CefPanelDelegate {
   IMPLEMENT_REFCOUNTING(PanelColorDelegate);
 };
 
+bool IsDarkColor(cef_color_t color) {
+  const double red = (color >> 16) & 0xFF;
+  const double green = (color >> 8) & 0xFF;
+  const double blue = color & 0xFF;
+  return (0.299 * red + 0.587 * green + 0.114 * blue) / 255 < 0.5;
+}
+
+// |amount| of |to| mixed into |from|, as an opaque colour.
+cef_color_t MixColors(cef_color_t from, cef_color_t to, double amount) {
+  cef_color_t result = 0xFF000000;
+  for (int shift = 0; shift <= 16; shift += 8) {
+    const double a = (from >> shift) & 0xFF;
+    const double b = (to >> shift) & 0xFF;
+    result |= static_cast<cef_color_t>(a + (b - a) * amount + 0.5) << shift;
+  }
+  return result;
+}
+
+// "#RRGGBB", already checked when the settings were read.
+cef_color_t HexToColor(const std::string& hex) {
+  return 0xFF000000 |
+         static_cast<cef_color_t>(std::stoul(hex.substr(1), nullptr, 16));
+}
+
 CefRefPtr<CefLabelButton> MakeButton(const std::string& text,
                                      std::function<void()> on_press) {
   return CefLabelButton::CreateLabelButton(
@@ -264,6 +289,10 @@ void BrowserWindow::ApplySettings(const Settings& settings) {
   *toolbar_color_ = settings.toolbar_color;
   toolbar_->SetBackgroundColor(settings.toolbar_color);
   tab_strip_->SetBackgroundColor(settings.toolbar_color);
+  find_bar_->SetBackgroundColor(settings.toolbar_color);
+  ApplyThemeColors(window_);
+  window_->ThemeChanged();
+  ApplyChromeColors();
 
   // Recolours the tab buttons with the new text colours.
   if (!tabs_.empty()) {
@@ -362,9 +391,9 @@ void BrowserWindow::BuildUi() {
       new PanelColorDelegate(toolbar_color_));
   CefRefPtr<CefBoxLayout> toolbar_layout = toolbar_->SetToBoxLayout(row);
   toolbar_->SetBackgroundColor(settings_.toolbar_color);
-  toolbar_->AddChildView(MakeButton("x", [this] { CloseActiveTab(); }));
+  toolbar_->AddChildView(ChromeButton("x", [this] { CloseActiveTab(); }));
   toolbar_->AddChildView(
-      MakeButton("+", [this] { OpenTab(settings_.home_page); }));
+      ChromeButton("+", [this] { OpenTab(settings_.home_page); }));
   struct ToolbarAction {
     const char* label;
     const char* tooltip;
@@ -387,17 +416,17 @@ void BrowserWindow::BuildUi() {
        }},
   };
   for (const ToolbarAction& item : actions) {
-    CefRefPtr<CefLabelButton> button = MakeButton(item.label, item.action);
+    CefRefPtr<CefLabelButton> button = ChromeButton(item.label, item.action);
     button->SetTooltipText(item.tooltip);
     button->SetAccessibleName(item.tooltip);
     toolbar_->AddChildView(button);
   }
   toolbar_->AddChildView(address_bar_);
   bookmark_button_ =
-      MakeButton(kStarEmpty, [this] { ToggleBookmarkForActiveTab(); });
+      ChromeButton(kStarEmpty, [this] { ToggleBookmarkForActiveTab(); });
   toolbar_->AddChildView(bookmark_button_);
   download_button_ =
-      MakeButton(kDownloadsIdle, [this] { OpenDownloadsPage(); });
+      ChromeButton(kDownloadsIdle, [this] { OpenDownloadsPage(); });
   toolbar_->AddChildView(download_button_);
   toolbar_layout->SetFlexForView(address_bar_, 1);
 
@@ -422,15 +451,15 @@ void BrowserWindow::BuildUi() {
       },
       [this](CefRefPtr<CefTextfield> field) { FindInPage(true); }));
   find_field_->SetPlaceholderText("Find in page");
-  find_count_ = MakeButton("", [] {});
+  find_count_ = ChromeButton("", [] {});
   find_bar_ = CefPanel::CreatePanel(new PanelColorDelegate(toolbar_color_));
   CefRefPtr<CefBoxLayout> find_layout = find_bar_->SetToBoxLayout(row);
   find_bar_->SetBackgroundColor(settings_.toolbar_color);
   find_bar_->AddChildView(find_field_);
   find_bar_->AddChildView(find_count_);
-  find_bar_->AddChildView(MakeButton("\xE2\x86\x91", [this] { FindInPage(false); }));
-  find_bar_->AddChildView(MakeButton("\xE2\x86\x93", [this] { FindInPage(true); }));
-  find_bar_->AddChildView(MakeButton("x", [this] { HideFindBar(); }));
+  find_bar_->AddChildView(ChromeButton("\xE2\x86\x91", [this] { FindInPage(false); }));
+  find_bar_->AddChildView(ChromeButton("\xE2\x86\x93", [this] { FindInPage(true); }));
+  find_bar_->AddChildView(ChromeButton("x", [this] { HideFindBar(); }));
   find_layout->SetFlexForView(find_field_, 1);
   find_bar_->SetVisible(false);
 
@@ -450,6 +479,79 @@ void BrowserWindow::BuildUi() {
   root_layout->SetFlexForView(content_, 1);
 
   window_->AddChildView(root);
+  ApplyThemeColors(window_);
+  window_->ThemeChanged();
+  ApplyChromeColors();
+}
+
+CefRefPtr<CefLabelButton> BrowserWindow::ChromeButton(
+    const std::string& text,
+    std::function<void()> on_press) {
+  CefRefPtr<CefLabelButton> button = MakeButton(text, std::move(on_press));
+  chrome_buttons_.push_back(button);
+  return button;
+}
+
+namespace {
+
+// The browser's colours, derived from the toolbar colour so that any toolbar
+// colour the user picks stays readable.
+struct ChromePalette {
+  cef_color_t background;
+  cef_color_t text;
+  cef_color_t muted;
+  cef_color_t field;
+  cef_color_t outline;
+  cef_color_t selection;
+};
+
+ChromePalette PaletteFor(const Settings& settings) {
+  ChromePalette palette;
+  palette.background = settings.toolbar_color;
+  const bool dark = IsDarkColor(palette.background);
+  palette.text = dark ? 0xFFF4EEE8 : 0xFF1F1B22;
+  palette.muted = dark ? 0xFFA89F99 : 0xFF6B6470;
+  palette.field =
+      dark ? MixColors(palette.background, 0xFFFFFFFF, 0.07) : 0xFFFFFFFF;
+  palette.outline = MixColors(palette.background, palette.text, 0.18);
+  palette.selection =
+      MixColors(palette.field, HexToColor(settings.accent_color), 0.45);
+  return palette;
+}
+
+}  // namespace
+
+void BrowserWindow::ApplyThemeColors(CefRefPtr<CefWindow> window) {
+  // Textfields take their colours from the window theme only.
+  const ChromePalette palette = PaletteFor(settings_);
+  window->SetThemeColor(CEF_ColorPrimaryBackground, palette.background);
+  window->SetThemeColor(CEF_ColorPrimaryForeground, palette.text);
+  window->SetThemeColor(CEF_ColorButtonForeground, palette.text);
+  window->SetThemeColor(CEF_ColorTextfieldBackground, palette.field);
+  window->SetThemeColor(CEF_ColorTextfieldForeground, palette.text);
+  window->SetThemeColor(CEF_ColorTextfieldForegroundPlaceholder, palette.muted);
+  window->SetThemeColor(CEF_ColorTextfieldSelectionBackground, palette.selection);
+  window->SetThemeColor(CEF_ColorTextfieldSelectionForeground, palette.text);
+  window->SetThemeColor(CEF_ColorTextfieldOutline, palette.outline);
+  window->SetThemeColor(CEF_ColorFocusableBorderFocused,
+                        HexToColor(settings_.accent_color));
+}
+
+void BrowserWindow::ApplyChromeColors() {
+  const ChromePalette palette = PaletteFor(settings_);
+  for (CefRefPtr<CefLabelButton>& button : chrome_buttons_) {
+    button->SetEnabledTextColors(palette.text);
+    button->SetTextColor(CEF_BUTTON_STATE_DISABLED, palette.muted);
+  }
+}
+
+void BrowserWindow::OnThemeColorsChanged(CefRefPtr<CefWindow> window,
+                                         bool chrome_theme) {
+  // The native theme changed and reset every colour: set PawNet's again.
+  ApplyThemeColors(window);
+  if (address_bar_) {
+    ApplyChromeColors();
+  }
 }
 
 void BrowserWindow::OpenTab(const std::string& url, bool is_private) {

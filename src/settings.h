@@ -41,9 +41,10 @@ struct Settings {
       {"Wikipedia", "https://www.wikipedia.org/"},
       {"GitHub", "https://github.com/"},
   };
-  cef_color_t toolbar_color = 0xFFF5F5F5;
-  cef_color_t active_tab_color = 0xFF1A1A1A;
-  cef_color_t inactive_tab_color = 0xFF8A8A8A;
+  // The browser's own colours: dark by default, to match the pages.
+  cef_color_t toolbar_color = 0xFF1F1B22;
+  cef_color_t active_tab_color = 0xFFF4EEE8;
+  cef_color_t inactive_tab_color = 0xFFA89F99;
 };
 
 // Reads $XDG_CONFIG_HOME/pawnet/config, or ~/.config/pawnet/config when

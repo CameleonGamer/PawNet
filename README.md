@@ -27,6 +27,7 @@ Early prototype:
 - [x] Private tabs: cookies and storage kept in memory only, never recorded in history or the session
 - [x] Reopen closed tabs (Ctrl+Shift+T), restore the last session at startup (optional)
 - [x] Developer tools (F12)
+- [x] Dark browser theme by default; text, fields and buttons follow the toolbar colour, with Dark and Light presets in the settings
 - [x] Bookmarks: a star in the toolbar adds or removes the current page; `pawnet://bookmarks` lists and removes them
 - [ ] Packaging
 
@@ -105,9 +106,9 @@ and unknown or invalid lines are reported on stderr and skipped.
 | `history`            | `on`                          | `on` or `off`: record visited pages        |
 | `restore_session`    | `off`                         | `on`: reopen the last tabs at startup      |
 | `shortcut`           | Wikipedia and GitHub          | `Name \| https://address`, one per line    |
-| `toolbar_color`      | `#F5F5F5`                     | Background of the toolbar and tab strip    |
-| `active_tab_color`   | `#1A1A1A`                     | Text color of the active tab               |
-| `inactive_tab_color` | `#8A8A8A`                     | Text color of the other tabs               |
+| `toolbar_color`      | `#1F1B22`                     | Background of the toolbar and tab strip    |
+| `active_tab_color`   | `#F4EEE8`                     | Text color of the active tab               |
+| `inactive_tab_color` | `#A89F99`                     | Text color of the other tabs               |
 
 The first `shortcut` line replaces the default shortcuts. `shortcut =` with no value leaves none.
 

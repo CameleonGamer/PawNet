@@ -765,6 +765,7 @@ const char kSettingsStyle[] = R"CSS(
   .switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
   .switch .state { color: var(--muted); font-size: 14px; }
 
+  .presets { display: flex; gap: 8px; }
   .colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   .color {
     display: flex;
@@ -897,6 +898,11 @@ std::string SettingsPageHtml(const Settings& settings, const Notice& notice) {
   html += SettingRow("Background", "Any CSS colour or gradient",
                      TextInput("home_background", settings.home_background,
                                "Background"));
+  html += SettingRow(
+      "Browser theme", "Fills in the toolbar and tab colours below",
+      "<div class=\"presets\"><button class=\"button\" type=\"button\" "
+      "data-preset=\"dark\">Dark</button><button class=\"button\" "
+      "type=\"button\" data-preset=\"light\">Light</button></div>");
   html += "<div class=\"setting wide\"><div class=\"colors\">" +
           ColorInput("accent_color", "Accent", settings.accent_color) +
           ColorInput("toolbar_color", "Toolbar", ColorToHex(settings.toolbar_color)) +
@@ -929,6 +935,19 @@ std::string SettingsPageHtml(const Settings& settings, const Notice& notice) {
   for (const box of document.querySelectorAll('.switch input')) {
     box.addEventListener('change', () => {
       box.parentElement.querySelector('.state').textContent = box.checked ? 'On' : 'Off';
+    });
+  }
+  const presets = {
+    dark: { toolbar_color: '#1F1B22', active_tab_color: '#F4EEE8', inactive_tab_color: '#A89F99' },
+    light: { toolbar_color: '#F5F5F5', active_tab_color: '#1A1A1A', inactive_tab_color: '#8A8A8A' },
+  };
+  for (const button of document.querySelectorAll('[data-preset]')) {
+    button.addEventListener('click', () => {
+      for (const [name, value] of Object.entries(presets[button.dataset.preset])) {
+        const picker = document.querySelector(`input[name="${name}"]`);
+        picker.value = value.toLowerCase();
+        picker.parentElement.querySelector('small').textContent = value;
+      }
     });
   }
   for (const picker of document.querySelectorAll('.color input')) {
