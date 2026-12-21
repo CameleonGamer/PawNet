@@ -40,7 +40,11 @@ set(PAWNET_SRCS
   src/pawnet_client.h
   src/downloads.cc
   src/downloads.h
+  src/history.cc
+  src/history.h
   src/home_page.cc
+  src/json_store.cc
+  src/json_store.h
   src/home_page.h
   src/settings.cc
   src/settings.h

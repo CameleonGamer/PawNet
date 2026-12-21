@@ -31,6 +31,9 @@ class PawNetClient : public CefClient,
   void OnLoadStart(CefRefPtr<CefBrowser> browser,
                    CefRefPtr<CefFrame> frame,
                    TransitionType transition_type) override;
+  void OnLoadEnd(CefRefPtr<CefBrowser> browser,
+                 CefRefPtr<CefFrame> frame,
+                 int httpStatusCode) override;
 
   // CefDownloadHandler:
   bool OnBeforeDownload(CefRefPtr<CefBrowser> browser,

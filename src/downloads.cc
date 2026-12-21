@@ -1,7 +1,9 @@
 #include "src/downloads.h"
 
 #include <cstdlib>
+#include <algorithm>
 #include <filesystem>
+#include <mutex>
 
 namespace fs = std::filesystem;
 
@@ -38,4 +40,37 @@ std::string UniqueDownloadPath(const std::string& directory,
                 (stem + " (" + std::to_string(copy) + ")" + extension);
   }
   return candidate.string();
+}
+
+namespace {
+
+std::mutex& RecordsMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+// Oldest first; RecentDownloads() reverses it.
+std::vector<DownloadRecord>& Records() {
+  static std::vector<DownloadRecord> records;
+  return records;
+}
+
+}  // namespace
+
+void RecordDownload(const DownloadRecord& record) {
+  std::lock_guard<std::mutex> lock(RecordsMutex());
+  std::vector<DownloadRecord>& records = Records();
+  const auto existing =
+      std::find_if(records.begin(), records.end(),
+                   [&record](const DownloadRecord& r) { return r.id == record.id; });
+  if (existing != records.end()) {
+    *existing = record;
+  } else {
+    records.push_back(record);
+  }
+}
+
+std::vector<DownloadRecord> RecentDownloads() {
+  std::lock_guard<std::mutex> lock(RecordsMutex());
+  return std::vector<DownloadRecord>(Records().rbegin(), Records().rend());
 }

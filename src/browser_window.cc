@@ -21,6 +21,7 @@
 #include "include/views/cef_textfield_delegate.h"
 #include "src/bookmarks.h"
 #include "src/downloads.h"
+#include "src/history.h"
 #include "src/pawnet_client.h"
 
 namespace {
@@ -285,7 +286,7 @@ void BrowserWindow::BuildUi() {
       MakeButton(kStarEmpty, [this] { ToggleBookmarkForActiveTab(); });
   toolbar_->AddChildView(bookmark_button_);
   download_button_ =
-      MakeButton(kDownloadsIdle, [this] { OpenDownloadsFolder(); });
+      MakeButton(kDownloadsIdle, [this] { OpenDownloadsPage(); });
   toolbar_->AddChildView(download_button_);
   toolbar_layout->SetFlexForView(address_bar_, 1);
 
@@ -398,28 +399,47 @@ void BrowserWindow::OnDownloadUpdated(CefRefPtr<CefDownloadItem> download_item) 
     name = download_item->GetSuggestedFileName().ToString();
   }
 
-  std::string status;
+  DownloadRecord record;
+  record.id = download_item->GetId();
+  record.name = name;
+  record.path = download_item->GetFullPath().ToString();
+  record.percent = download_item->GetPercentComplete();
+  record.received_bytes = download_item->GetReceivedBytes();
   if (download_item->IsComplete()) {
-    status = "saved";
+    record.status = "saved";
   } else if (download_item->IsCanceled()) {
-    status = "cancelled";
+    record.status = "cancelled";
   } else if (download_item->IsInterrupted()) {
-    status = "failed";
-  } else if (download_item->GetPercentComplete() >= 0) {
-    status = std::to_string(download_item->GetPercentComplete()) + "%";
+    record.status = "failed";
   } else {
-    status = "downloading";
+    record.status = "downloading";
   }
+  RecordDownload(record);
 
+  const std::string shown =
+      record.status == "downloading" && record.percent >= 0
+          ? std::to_string(record.percent) + "%"
+          : record.status;
   download_button_->SetText(Truncate(
-      std::string("\xE2\x86\x93 ") + name + " " + status,
+      std::string("\xE2\x86\x93 ") + name + " " + shown,
       kMaxDownloadLabelLength));
 }
 
-void BrowserWindow::OpenDownloadsFolder() {
-  const std::string folder = DownloadsDirectory();
-  if (!folder.empty()) {
-    OpenTab("file://" + folder);
+void BrowserWindow::OpenDownloadsPage() {
+  OpenTab("pawnet://downloads");
+}
+
+void BrowserWindow::OnPageLoaded(int tab_id, const std::string& url) {
+  const size_t index = IndexOfTab(tab_id);
+  // Only web pages are recorded: not internal pages, files or data: URLs.
+  const bool web_page =
+      url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0;
+  if (index == tabs_.size() || !settings_.history || !web_page) {
+    return;
+  }
+  std::string error;
+  if (!AddHistoryEntry(tabs_[index].title, url, &error)) {
+    std::cerr << error << "\n";
   }
 }
 
@@ -441,6 +461,12 @@ void BrowserWindow::OnTitleChanged(int tab_id, const std::string& title) {
     return;
   }
   tabs_[index].title = title;
+  if (settings_.history && !title.empty()) {
+    std::string error;
+    if (!UpdateLatestHistoryTitle(tabs_[index].url, title, &error)) {
+      std::cerr << error << "\n";
+    }
+  }
   const std::string& label = title.empty() ? tabs_[index].url : title;
   tabs_[index].button->SetText(Truncate(label, kMaxTabTitleLength));
 }

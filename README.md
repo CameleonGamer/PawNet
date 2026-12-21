@@ -17,8 +17,9 @@ Early prototype:
 - [x] App icon (paw), in the window and on the home page
 - [x] Settings page (`pawnet://settings`): every setting, saved to the configuration file and applied to open home pages
 - [x] Downloads: saved to `~/Downloads` without asking, shown in the toolbar
-- [ ] Download list with progress and actions
-- [ ] History
+- [x] Download list with progress (`pawnet://downloads`, opened from the toolbar button)
+- [x] History (`pawnet://history`): search and clear, can be turned off in the settings
+- [x] Paw details: faint paw prints behind internal pages and a paw cursor, can be turned off
 - [x] Bookmarks: a star in the toolbar adds or removes the current page; `pawnet://bookmarks` lists and removes them
 - [ ] Packaging
 
@@ -26,7 +27,7 @@ Known limitations of the prototype:
 
 - Closing a single tab with the `x` button does not show the page's `beforeunload` prompt.
 - The tab strip does not scroll: with many tabs, the rightmost ones are clipped.
-- The toolbar shows only the latest download. Clicking it opens the downloads folder.
+- The download list only covers the current session, and downloads cannot be cancelled from it yet.
 - After a settings save with an error, the address shows `pawnet://settings/save`; reloading that page submits the form again.
 
 ## Icon
@@ -61,7 +62,8 @@ The first build also compiles CEF's C++ wrapper and takes a while.
 ## Configuration
 
 PawNet reads `$XDG_CONFIG_HOME/pawnet/config` (or `~/.config/pawnet/config`) at startup.
-Bookmarks are stored in `bookmarks.json` in the same folder.
+Bookmarks and history are stored in `bookmarks.json` and `history.json` in the same folder.
+History keeps the newest 2000 visits of web pages (internal pages and files are not recorded).
 
 The same settings can be edited on the `pawnet://settings` page, which writes this file. Comments and
 unknown lines in the file are kept when it is saved.
@@ -76,6 +78,8 @@ and unknown or invalid lines are reported on stderr and skipped.
 | `accent_color`       | `#FF7F62`                     | `#RRGGBB` accent: logo, focus ring, badges |
 | `home_layout`        | `centered`                    | `centered` or `top`                        |
 | `home_greeting`      | `on`                          | `on` or `off`: greeting and clock          |
+| `paw_details`        | `on`                          | `on` or `off`: paw prints and paw cursor   |
+| `history`            | `on`                          | `on` or `off`: record visited pages        |
 | `shortcut`           | Wikipedia and GitHub          | `Name \| https://address`, one per line    |
 | `toolbar_color`      | `#F5F5F5`                     | Background of the toolbar and tab strip    |
 | `active_tab_color`   | `#1A1A1A`                     | Text color of the active tab               |

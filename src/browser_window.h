@@ -37,6 +37,9 @@ class BrowserWindow : public CefWindowDelegate {
   void OnFullscreenModeChanged(bool fullscreen);
   // Shows the latest download in the toolbar: name and progress or result.
   void OnDownloadUpdated(CefRefPtr<CefDownloadItem> download_item);
+  // A page finished loading in a tab; it is added to the history when the
+  // history setting is on.
+  void OnPageLoaded(int tab_id, const std::string& url);
 
   // CefWindowDelegate:
   void OnWindowCreated(CefRefPtr<CefWindow> window) override;
@@ -68,8 +71,8 @@ class BrowserWindow : public CefWindowDelegate {
   // Removes a tab and keeps a neighbouring tab active.
   void RemoveTabAndShowNeighbour(size_t index);
   void NavigateActiveTab(const std::string& input);
-  // Opens the downloads folder in a new tab.
-  void OpenDownloadsFolder();
+  // Opens pawnet://downloads in a new tab.
+  void OpenDownloadsPage();
   // Adds or removes the active page from the bookmarks, and updates the star.
   void ToggleBookmarkForActiveTab();
   void UpdateBookmarkButton();

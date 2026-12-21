@@ -7,11 +7,13 @@
 
 namespace {
 
-// Internal pages: pawnet://home and pawnet://settings.
+// Internal pages, served as pawnet://<host>.
 const char kPawNetScheme[] = "pawnet";
 const char kHomeHost[] = "home";
 const char kSettingsHost[] = "settings";
 const char kBookmarksHost[] = "bookmarks";
+const char kHistoryHost[] = "history";
+const char kDownloadsHost[] = "downloads";
 
 }  // namespace
 
@@ -26,12 +28,14 @@ void PawNetApp::OnRegisterCustomSchemes(
 void PawNetApp::OnContextInitialized() {
   const Settings settings = LoadSettings();
 
-  // One handler serves both internal pages, built from the settings it holds.
+  // One handler serves every internal page, built from the settings it holds.
   CefRefPtr<PawNetSchemeHandlerFactory> pages(
       new PawNetSchemeHandlerFactory(settings));
   CefRegisterSchemeHandlerFactory(kPawNetScheme, kHomeHost, pages);
   CefRegisterSchemeHandlerFactory(kPawNetScheme, kSettingsHost, pages);
   CefRegisterSchemeHandlerFactory(kPawNetScheme, kBookmarksHost, pages);
+  CefRegisterSchemeHandlerFactory(kPawNetScheme, kHistoryHost, pages);
+  CefRegisterSchemeHandlerFactory(kPawNetScheme, kDownloadsHost, pages);
 
   // --url=<address> overrides the home page for this run only, which is handy
   // for testing. Saving the settings never writes this value to the file.

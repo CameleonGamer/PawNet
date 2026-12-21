@@ -35,6 +35,18 @@ bool ParseColor(const std::string& text, cef_color_t* color) {
   return true;
 }
 
+// Parses "on" or "off".
+bool ParseOnOff(const std::string& text, bool* value) {
+  if (text == "on") {
+    *value = true;
+  } else if (text == "off") {
+    *value = false;
+  } else {
+    return false;
+  }
+  return true;
+}
+
 // Applies one "key = value" pair. Returns false for unknown keys or bad values.
 bool ApplySetting(const std::string& key,
                   const std::string& value,
@@ -60,13 +72,11 @@ bool ApplySetting(const std::string& key,
       return false;
     }
   } else if (key == "home_greeting") {
-    if (value == "on") {
-      settings->home_greeting = true;
-    } else if (value == "off") {
-      settings->home_greeting = false;
-    } else {
-      return false;
-    }
+    return ParseOnOff(value, &settings->home_greeting);
+  } else if (key == "paw_details") {
+    return ParseOnOff(value, &settings->paw_details);
+  } else if (key == "history") {
+    return ParseOnOff(value, &settings->history);
   } else if (key == "toolbar_color") {
     return ParseColor(value, &settings->toolbar_color);
   } else if (key == "active_tab_color") {
@@ -199,6 +209,8 @@ bool SaveSettings(const Settings& settings, std::string* error) {
       {"home_layout",
        settings.home_layout == HomeLayout::kTop ? "top" : "centered"},
       {"home_greeting", settings.home_greeting ? "on" : "off"},
+      {"paw_details", settings.paw_details ? "on" : "off"},
+      {"history", settings.history ? "on" : "off"},
       {"toolbar_color", ColorToHex(settings.toolbar_color)},
       {"active_tab_color", ColorToHex(settings.active_tab_color)},
       {"inactive_tab_color", ColorToHex(settings.inactive_tab_color)},

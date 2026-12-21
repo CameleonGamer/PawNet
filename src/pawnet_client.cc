@@ -68,6 +68,14 @@ void PawNetClient::OnLoadStart(CefRefPtr<CefBrowser> browser,
   }
 }
 
+void PawNetClient::OnLoadEnd(CefRefPtr<CefBrowser> browser,
+                             CefRefPtr<CefFrame> frame,
+                             int httpStatusCode) {
+  if (frame->IsMain()) {
+    window_->OnPageLoaded(tab_id_, frame->GetURL().ToString());
+  }
+}
+
 void PawNetClient::OnTitleChange(CefRefPtr<CefBrowser> browser,
                                  const CefString& title) {
   window_->OnTitleChanged(tab_id_, title.ToString());

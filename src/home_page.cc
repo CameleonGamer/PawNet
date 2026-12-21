@@ -1,6 +1,8 @@
 #include "src/home_page.h"
 
 #include "src/bookmarks.h"
+#include "src/downloads.h"
+#include "src/history.h"
 
 #include <algorithm>
 #include <cctype>
@@ -193,6 +195,17 @@ const char kStyle[] = R"(
     font-size: 14px;
     color: var(--text);
   }
+  .pages {
+    margin-top: 36px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 20px;
+    font-size: 14px;
+    animation: rise 0.5s 0.24s ease-out both;
+  }
+  .pages a { color: var(--muted); text-decoration: none; }
+  .pages a:hover, .pages a:focus-visible { color: var(--accent); }
   @keyframes rise {
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: none; }
@@ -400,6 +413,44 @@ std::string ReadPostBody(CefRefPtr<CefRequest> request) {
   return body;
 }
 
+// The paw's shapes, with single-quoted attributes so they fit in a CSS url().
+std::string PawShapes(const std::string& transform) {
+  return "<g transform='" + transform + "'>"
+         "<ellipse cx='12' cy='30' rx='5.5' ry='7' transform='rotate(-20 12 30)'/>"
+         "<ellipse cx='25' cy='16' rx='5.5' ry='7.5' transform='rotate(-8 25 16)'/>"
+         "<ellipse cx='39' cy='16' rx='5.5' ry='7.5' transform='rotate(8 39 16)'/>"
+         "<ellipse cx='52' cy='30' rx='5.5' ry='7' transform='rotate(20 52 30)'/>"
+         "<ellipse cx='32' cy='44' rx='14' ry='12'/></g>";
+}
+
+// Ends the <body> tag. With paw details on, the page gets a trail of faint paw
+// prints behind its content and a paw cursor, in the accent colour, on links
+// and buttons.
+std::string BodyOpen(const Settings& settings) {
+  if (!settings.paw_details) {
+    return ">\n";
+  }
+  // The accent is "#RRGGBB"; '#' has to be escaped inside a data URL.
+  const std::string accent = "%23" + settings.accent_color.substr(1);
+  const std::string trail =
+      "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' "
+      "width='160' height='160' viewBox='0 0 160 160'>"
+      "<g fill='%23ffffff' fill-opacity='0.045'>" +
+      PawShapes("translate(14 18) scale(0.45) rotate(-18 32 32)") +
+      PawShapes("translate(92 88) scale(0.45) rotate(16 32 32)") +
+      "</g></svg>\")";
+  const std::string cursor =
+      "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' "
+      "width='28' height='28' viewBox='-4 -4 72 72'>"
+      "<g fill='" + accent + "' stroke='%23101216' stroke-width='4'>" +
+      PawShapes("") + "</g></svg>\") 14 14, pointer";
+  return " class=\"paws\">\n<style>\n"
+         "  body.paws .backdrop::before { content: \"\"; position: absolute; "
+         "inset: 0; background-image: " + trail + "; background-size: 160px 160px; }\n"
+         "  body.paws a, body.paws button, body.paws select { cursor: " + cursor +
+         "; }\n</style>\n";
+}
+
 std::string BuildHomeHtml(const Settings& settings) {
   std::string html = R"HTML(<!doctype html>
 <html lang="en">
@@ -414,8 +465,9 @@ std::string BuildHomeHtml(const Settings& settings) {
   html += ":root { --accent: " + settings.accent_color + "; }\n";
   html += R"HTML(</style>
 </head>
-<body>
-<div class="backdrop" style="background: )HTML";
+<body)HTML";
+  html += BodyOpen(settings);
+  html += R"HTML(<div class="backdrop" style="background: )HTML";
   html += HtmlEscape(settings.home_background);
   html += R"HTML("></div>
 <main)HTML";
@@ -452,7 +504,13 @@ std::string BuildHomeHtml(const Settings& settings) {
     html += "  </nav>\n";
   }
 
-  html += R"HTML(</main>
+  html += R"HTML(  <nav class="pages" aria-label="PawNet pages">
+    <a href="pawnet://bookmarks">Bookmarks</a>
+    <a href="pawnet://history">History</a>
+    <a href="pawnet://downloads">Downloads</a>
+    <a href="pawnet://settings">Settings</a>
+  </nav>
+</main>
 <script>
   const form = document.getElementById('search');
   form.addEventListener('submit', (event) => {
@@ -542,8 +600,9 @@ std::string BuildSettingsHtml(const Settings& settings,
   html += ":root { --accent: " + settings.accent_color + "; }\n";
   html += R"HTML(</style>
 </head>
-<body>
-<div class="backdrop" style="background: )HTML";
+<body)HTML";
+  html += BodyOpen(settings);
+  html += R"HTML(<div class="backdrop" style="background: )HTML";
   html += HtmlEscape(settings.home_background);
   html += R"HTML("></div>
 <main class="settings">
@@ -574,6 +633,13 @@ std::string BuildSettingsHtml(const Settings& settings,
   html += SelectField("Greeting and clock", "home_greeting",
                       {{"on", "Shown"}, {"off", "Hidden"}},
                       settings.home_greeting ? "on" : "off");
+  html += SelectField("Paw details (paw prints and paw cursor)", "paw_details",
+                      {{"on", "Shown"}, {"off", "Hidden"}},
+                      settings.paw_details ? "on" : "off");
+  html += SelectField("History", "history",
+                      {{"on", "Record the pages I visit"},
+                       {"off", "Do not record anything"}},
+                      settings.history ? "on" : "off");
   html += "<div class=\"colors\">\n";
   html += ColorField("Accent", "accent_color", settings.accent_color);
   html += ColorField("Toolbar", "toolbar_color",
@@ -598,7 +664,34 @@ std::string BuildSettingsHtml(const Settings& settings,
 
 // Only used by the bookmarks page, on top of kStyle.
 const char kBookmarksStyle[] = R"(
-  main.bookmarks { padding-top: 8vh; justify-content: flex-start; }
+  main.bookmarks, main.list { padding-top: 8vh; justify-content: flex-start; }
+  .toolbar-row {
+    width: min(600px, 100%);
+    display: flex;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .filter {
+    flex: 1;
+    font: inherit;
+    font-size: 15px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 10px 16px;
+    outline: none;
+  }
+  .filter:focus { border-color: var(--accent); }
+  .meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .bar {
+    height: 4px;
+    margin-top: 4px;
+    border-radius: 2px;
+    background: var(--surface-hover);
+    overflow: hidden;
+  }
+  .bar span { display: block; height: 100%; background: var(--accent); }
   .notice {
     width: min(600px, 100%);
     margin: 0 0 20px;
@@ -626,6 +719,7 @@ const char kBookmarksStyle[] = R"(
     border: 1px solid var(--border);
     border-radius: 14px;
   }
+  .bookmark[hidden] { display: none; }
   .bookmark-text { min-width: 0; flex: 1; display: grid; gap: 3px; }
   .bookmark-title {
     color: var(--text);
@@ -676,8 +770,9 @@ std::string BuildBookmarksHtml(const Settings& settings,
   html += ":root { --accent: " + settings.accent_color + "; }\n";
   html += R"HTML(</style>
 </head>
-<body>
-<div class="backdrop" style="background: )HTML";
+<body)HTML";
+  html += BodyOpen(settings);
+  html += R"HTML(<div class="backdrop" style="background: )HTML";
   html += HtmlEscape(settings.home_background);
   html += R"HTML("></div>
 <main class="bookmarks">
@@ -722,6 +817,138 @@ std::string BuildBookmarksHtml(const Settings& settings,
   return html;
 }
 
+// The top of a list page (history, downloads): head, styles and title.
+std::string ListPageStart(const Settings& settings,
+                          const std::string& title,
+                          const std::string& extra_head) {
+  std::string html = R"HTML(<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+)HTML";
+  html += extra_head;
+  html += "<title>" + HtmlEscape(title) + "</title>\n<style>";
+  html += kStyle;
+  html += kBookmarksStyle;
+  html += ":root { --accent: " + settings.accent_color + "; }\n";
+  html += "</style>\n</head>\n<body";
+  html += BodyOpen(settings);
+  html += "<div class=\"backdrop\" style=\"background: " +
+          HtmlEscape(settings.home_background) + "\"></div>\n";
+  html += "<main class=\"list\">\n  <header class=\"brand\">\n    ";
+  html += kPawSvg;
+  html += "\n    <h1>" + HtmlEscape(title) + "</h1>\n  </header>\n";
+  return html;
+}
+
+const char kListPageEnd[] = R"HTML(<p class="links"><a href="pawnet://home">Back to home</a></p>
+</main>
+</body>
+</html>
+)HTML";
+
+std::string BuildHistoryHtml(const Settings& settings,
+                             const std::vector<HistoryEntry>& entries,
+                             const std::string& error) {
+  std::string html = ListPageStart(settings, "History", "");
+  if (!error.empty()) {
+    html += "<p class=\"notice error\">" + HtmlEscape(error) + "</p>\n";
+  }
+  if (!settings.history) {
+    html += "<p class=\"notice\">History is off, so new visits are not "
+            "recorded. You can turn it on in "
+            "<a href=\"pawnet://settings\">Settings</a>.</p>\n";
+  }
+
+  if (entries.empty()) {
+    html += "<p class=\"empty\">No pages yet. Go sniff around the web, your "
+            "trail will show up here.</p>\n";
+    return html + kListPageEnd;
+  }
+
+  html += R"HTML(<div class="toolbar-row">
+  <input class="filter" id="filter" type="search" placeholder="Search history" aria-label="Search history">
+  <form method="post" action="pawnet://history/clear"><button class="remove" type="submit">Clear all</button></form>
+</div>
+<ul class="bookmark-list" id="entries">
+)HTML";
+  // Newest first. The time is shown in the viewer's own format by the script.
+  for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry) {
+    const std::string& title = entry->title.empty() ? entry->url : entry->title;
+    html += "  <li class=\"bookmark\"><div class=\"bookmark-text\">"
+            "<a class=\"bookmark-title\" href=\"" + HtmlEscape(entry->url) +
+            "\">" + HtmlEscape(title) + "</a><span class=\"bookmark-url\">" +
+            HtmlEscape(entry->url) + "</span></div><time class=\"meta\" "
+            "data-time=\"" + std::to_string(entry->time) + "\"></time></li>\n";
+  }
+  html += R"HTML(</ul>
+<script>
+  for (const time of document.querySelectorAll('time[data-time]')) {
+    time.textContent = new Date(Number(time.dataset.time) * 1000)
+      .toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+  }
+  const filter = document.getElementById('filter');
+  filter.addEventListener('input', () => {
+    const query = filter.value.trim().toLowerCase();
+    for (const row of document.querySelectorAll('#entries li')) {
+      row.hidden = query !== '' && !row.textContent.toLowerCase().includes(query);
+    }
+  });
+</script>
+)HTML";
+  return html + kListPageEnd;
+}
+
+std::string BuildDownloadsHtml(const Settings& settings,
+                               const std::vector<DownloadRecord>& downloads) {
+  bool in_progress = false;
+  for (const DownloadRecord& download : downloads) {
+    in_progress = in_progress || download.status == "downloading";
+  }
+  // While something downloads, the page refreshes itself to show progress.
+  std::string html = ListPageStart(
+      settings, "Downloads",
+      in_progress ? "<meta http-equiv=\"refresh\" content=\"1\">\n" : "");
+
+  const std::string folder = DownloadsDirectory();
+  if (downloads.empty()) {
+    html += "<p class=\"empty\">Nothing fetched yet. Files you download are "
+            "saved in your Downloads folder.</p>\n";
+  } else {
+    html += "<ul class=\"bookmark-list\">\n";
+    for (const DownloadRecord& download : downloads) {
+      std::string status = download.status;
+      if (status == "downloading" && download.percent >= 0) {
+        status = std::to_string(download.percent) + "%";
+      }
+      html += "  <li class=\"bookmark\"><div class=\"bookmark-text\">";
+      if (download.status == "saved") {
+        html += "<a class=\"bookmark-title\" href=\"file://" +
+                HtmlEscape(download.path) + "\">" + HtmlEscape(download.name) +
+                "</a>";
+      } else {
+        html += "<span class=\"bookmark-title\">" + HtmlEscape(download.name) +
+                "</span>";
+      }
+      html += "<span class=\"bookmark-url\">" + HtmlEscape(download.path) +
+              "</span>";
+      if (download.status == "downloading" && download.percent >= 0) {
+        html += "<div class=\"bar\"><span style=\"width: " +
+                std::to_string(download.percent) + "%\"></span></div>";
+      }
+      html += "</div><span class=\"meta\">" + HtmlEscape(status) +
+              "</span></li>\n";
+    }
+    html += "</ul>\n";
+  }
+  if (!folder.empty()) {
+    html += "<p class=\"links\"><a href=\"file://" + HtmlEscape(folder) +
+            "/\">Open the Downloads folder</a></p>\n";
+  }
+  return html + kListPageEnd;
+}
+
 }  // namespace
 
 PawNetSchemeHandlerFactory::PawNetSchemeHandlerFactory(const Settings& settings)
@@ -759,6 +986,15 @@ CefRefPtr<CefResourceHandler> PawNetSchemeHandlerFactory::Create(
   if (host == "bookmarks" && path == "/remove") {
     return HandleRemoveBookmark(request);
   }
+  if (host == "history" && path == "/clear") {
+    return HandleClearHistory(request);
+  }
+  if (host == "history") {
+    return HtmlResponse(BuildHistoryHtml(CurrentSettings(), LoadHistory(), ""));
+  }
+  if (host == "downloads") {
+    return HtmlResponse(BuildDownloadsHtml(CurrentSettings(), RecentDownloads()));
+  }
   if (host == "bookmarks") {
     return HtmlResponse(
         BuildBookmarksHtml(CurrentSettings(), LoadBookmarks(), "", false));
@@ -787,6 +1023,7 @@ CefRefPtr<CefResourceHandler> PawNetSchemeHandlerFactory::HandleSave(
       "home_page",         "search_url",        "home_background",
       "accent_color",      "home_layout",       "home_greeting",
       "toolbar_color",     "active_tab_color",  "inactive_tab_color",
+      "paw_details",       "history",
   };
   for (const char* key : kSimpleKeys) {
     const auto field = form.find(key);
@@ -864,4 +1101,14 @@ CefRefPtr<CefResourceHandler> PawNetSchemeHandlerFactory::HandleRemoveBookmark(
                                            error, true));
   }
   return RedirectResponse("pawnet://bookmarks");
+}
+
+CefRefPtr<CefResourceHandler> PawNetSchemeHandlerFactory::HandleClearHistory(
+    CefRefPtr<CefRequest> request) {
+  std::string error;
+  if (!ClearHistory(&error)) {
+    return HtmlResponse(
+        BuildHistoryHtml(CurrentSettings(), LoadHistory(), error));
+  }
+  return RedirectResponse("pawnet://history");
 }
