@@ -2,11 +2,13 @@
 #define PAWNET_SRC_BROWSER_WINDOW_H_
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "include/cef_download_item.h"
+#include "include/cef_request_context.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_label_button.h"
 #include "include/views/cef_panel.h"
@@ -27,8 +29,17 @@ class BrowserWindow : public CefWindowDelegate {
   // shortcuts, and reloads the home pages that are open.
   void ApplySettings(const Settings& settings);
 
-  // Adds a tab that loads |url| and makes it the active tab.
-  void OpenTab(const std::string& url);
+  // Adds a tab that loads |url| and makes it the active tab. A private tab
+  // keeps cookies and storage in memory only, and is not recorded in history.
+  void OpenTab(const std::string& url, bool is_private = false);
+  // A page asked for a new window; it opens as a tab, private when its opener
+  // is private.
+  void OpenPopupTab(int opener_tab_id, const std::string& url);
+
+  // Handles a browser shortcut (Ctrl+T, Ctrl+F, Alt+Left...). Returns true when
+  // |event| was one, so that the page does not receive it.
+  bool HandleShortcut(const CefKeyEvent& event);
+  void OnFindResult(int tab_id, int active_match, int match_count);
 
   // Called by PawNetClient on the UI thread.
   void OnTitleChanged(int tab_id, const std::string& title);
@@ -58,6 +69,7 @@ class BrowserWindow : public CefWindowDelegate {
     std::string title;
     CefRefPtr<CefBrowserView> view;
     CefRefPtr<CefLabelButton> button;
+    bool is_private = false;
   };
 
   explicit BrowserWindow(const Settings& settings);
@@ -76,6 +88,22 @@ class BrowserWindow : public CefWindowDelegate {
   // Adds or removes the active page from the bookmarks, and updates the star.
   void ToggleBookmarkForActiveTab();
   void UpdateBookmarkButton();
+  // Opens the tabs of the last session when that setting is on, and the home
+  // page otherwise or when there were none.
+  void OpenStartTabs();
+  CefRefPtr<CefBrowser> ActiveBrowser();
+  // Runs |task| on the UI thread after the current event: shortcuts can close
+  // the browser that reported them, which must not happen inside its callback.
+  void Post(std::function<void()> task);
+  void SelectTabOffset(int offset);
+  void FocusAddressBar();
+  void ShowFindBar();
+  void HideFindBar();
+  void FindInPage(bool forward);
+  // Adds |delta| to the zoom level of the active page; 0 resets it.
+  void Zoom(double delta);
+  void ShowDevTools();
+  void ReopenClosedTab();
   // Quits the application once the window and all its browsers are gone.
   void FinishIfDone();
   // Returns tabs_.size() when no tab has |tab_id|.
@@ -90,6 +118,14 @@ class BrowserWindow : public CefWindowDelegate {
   CefRefPtr<CefPanel> content_;
   CefRefPtr<CefTextfield> address_bar_;
   CefRefPtr<CefLabelButton> bookmark_button_;
+  CefRefPtr<CefPanel> find_bar_;
+  CefRefPtr<CefTextfield> find_field_;
+  CefRefPtr<CefLabelButton> find_count_;
+  std::string last_find_text_;
+  // Shared by every private tab, created with the first one.
+  CefRefPtr<CefRequestContext> private_context_;
+  // Addresses of closed tabs, most recent last, for Ctrl+Shift+T.
+  std::vector<std::string> closed_tabs_;
   CefRefPtr<CefLabelButton> download_button_;
   std::vector<Tab> tabs_;
   size_t active_tab_ = 0;

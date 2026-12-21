@@ -44,6 +44,7 @@ void PawNetApp::OnContextInitialized() {
       CefCommandLine::GetGlobalCommandLine();
   if (command_line->HasSwitch("url")) {
     window_settings.home_page = command_line->GetSwitchValue("url").ToString();
+    window_settings.restore_session = false;
   }
 
   // The window lives until the application quits, and saving is only possible

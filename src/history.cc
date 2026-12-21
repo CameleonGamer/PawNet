@@ -84,6 +84,12 @@ bool AddHistoryEntry(const std::string& title,
   const int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
                           std::chrono::system_clock::now().time_since_epoch())
                           .count();
+  // A page can report several loads in a row (redirects, a reload right
+  // away); count them as one visit.
+  if (!entries.empty() && entries.back().url == url &&
+      now - entries.back().time < 10) {
+    return true;
+  }
   entries.push_back({title, url, now});
   if (entries.size() > kMaxHistoryEntries) {
     entries.erase(entries.begin(),

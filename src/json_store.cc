@@ -66,12 +66,14 @@ class JsonReader {
 
   bool ReadObjects(std::vector<std::map<std::string, std::string>>* objects) {
     objects->clear();
+    SkipSpace();
     if (!Expect('[')) {
       return false;
     }
     SkipSpace();
     if (Peek() == ']') {
       ++pos_;
+      SkipSpace();
       return ok_ && AtEnd();
     }
     while (ok_) {

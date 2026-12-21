@@ -13,6 +13,7 @@
 #include "include/cef_command_line.h"
 #include "include/cef_image.h"
 #include "include/cef_parser.h"
+#include "include/cef_task.h"
 #include "include/views/cef_box_layout.h"
 #include "include/views/cef_browser_view_delegate.h"
 #include "include/views/cef_button_delegate.h"
@@ -23,6 +24,7 @@
 #include "src/downloads.h"
 #include "src/history.h"
 #include "src/pawnet_client.h"
+#include "src/session.h"
 
 namespace {
 
@@ -124,25 +126,76 @@ class CallbackButton : public CefButtonDelegate {
 };
 
 // Runs a callback with the typed text when Enter is pressed.
-class AddressBarDelegate : public CefTextfieldDelegate {
+// Windows virtual key codes, which CEF reports on every platform.
+const int kKeyTab = 0x09;
+const int kKeyEscape = 0x1B;
+const int kKeyLeft = 0x25;
+const int kKeyRight = 0x27;
+const int kKeyF5 = 0x74;
+const int kKeyF12 = 0x7B;
+const int kKeyPlus = 0xBB;      // "=" and "+" on the main keyboard
+const int kKeyMinus = 0xBD;
+const int kKeyPadPlus = 0x6B;
+const int kKeyPadMinus = 0x6D;
+const double kZoomStep = 0.5;
+const cef_color_t kPrivateTabBackground = 0xFF4B2E5E;
+const cef_color_t kPrivateTabText = 0xFFF3E8FF;
+const size_t kMaxClosedTabs = 25;
+
+bool IsKeyDown(const CefKeyEvent& event, int key) {
+  return event.type == KEYEVENT_RAWKEYDOWN && event.windows_key_code == key;
+}
+
+// Lets a textfield react to keys and to edits through callbacks.
+class FieldDelegate : public CefTextfieldDelegate {
  public:
-  explicit AddressBarDelegate(std::function<void(const std::string&)> on_submit)
-      : on_submit_(std::move(on_submit)) {}
+  using KeyHandler =
+      std::function<bool(CefRefPtr<CefTextfield>, const CefKeyEvent&)>;
+  using ChangeHandler = std::function<void(CefRefPtr<CefTextfield>)>;
+
+  FieldDelegate(KeyHandler on_key, ChangeHandler on_change)
+      : on_key_(std::move(on_key)), on_change_(std::move(on_change)) {}
 
   bool OnKeyEvent(CefRefPtr<CefTextfield> textfield,
                   const CefKeyEvent& event) override {
-    if (event.type != KEYEVENT_RAWKEYDOWN ||
-        event.windows_key_code != kReturnKeyCode) {
-      return false;
+    return on_key_ && on_key_(textfield, event);
+  }
+
+  void OnAfterUserAction(CefRefPtr<CefTextfield> textfield) override {
+    if (on_change_) {
+      on_change_(textfield);
     }
-    on_submit_(textfield->GetText().ToString());
-    return true;
   }
 
  private:
-  const std::function<void(const std::string&)> on_submit_;
+  const KeyHandler on_key_;
+  const ChangeHandler on_change_;
 
-  IMPLEMENT_REFCOUNTING(AddressBarDelegate);
+  IMPLEMENT_REFCOUNTING(FieldDelegate);
+};
+
+class CallbackTask : public CefTask {
+ public:
+  explicit CallbackTask(std::function<void()> callback)
+      : callback_(std::move(callback)) {}
+
+  void Execute() override { callback_(); }
+
+ private:
+  const std::function<void()> callback_;
+
+  IMPLEMENT_REFCOUNTING(CallbackTask);
+};
+
+// DevTools only supports the Chrome runtime, unlike the tabs.
+class DevToolsViewDelegate : public CefBrowserViewDelegate {
+ public:
+  cef_runtime_style_t GetBrowserRuntimeStyle() override {
+    return CEF_RUNTIME_STYLE_CHROME;
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(DevToolsViewDelegate);
 };
 
 // Keeps each tab's BrowserView on the Alloy runtime, matching the window.
@@ -150,6 +203,18 @@ class AlloyBrowserViewDelegate : public CefBrowserViewDelegate {
  public:
   cef_runtime_style_t GetBrowserRuntimeStyle() override {
     return CEF_RUNTIME_STYLE_ALLOY;
+  }
+
+  // DevTools opens as a popup of the tab, in a window CEF creates for it.
+  CefRefPtr<CefBrowserViewDelegate> GetDelegateForPopupBrowserView(
+      CefRefPtr<CefBrowserView> browser_view,
+      const CefBrowserSettings& settings,
+      CefRefPtr<CefClient> client,
+      bool is_devtools) override {
+    if (is_devtools) {
+      return new DevToolsViewDelegate;
+    }
+    return this;
   }
 
  private:
@@ -229,7 +294,7 @@ void BrowserWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   window_->CenterWindow(CefSize(kWindowWidth, kWindowHeight));
   window_->Show();
 
-  OpenTab(settings_.home_page);
+  OpenStartTabs();
 }
 
 void BrowserWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
@@ -249,6 +314,18 @@ bool BrowserWindow::CanClose(CefRefPtr<CefWindow> window) {
       return false;
     }
   }
+  if (settings_.restore_session) {
+    std::vector<std::string> urls;
+    for (const Tab& tab : tabs_) {
+      if (!tab.is_private && !tab.url.empty()) {
+        urls.push_back(tab.url);
+      }
+    }
+    std::string error;
+    if (!SaveSession(urls, &error)) {
+      std::cerr << error << "\n";
+    }
+  }
   // Leave the views in the window: destroying the window destroys them, and
   // each browser then reports OnBrowserClosed().
   return true;
@@ -264,8 +341,15 @@ void BrowserWindow::OnFullscreenModeChanged(bool fullscreen) {
 void BrowserWindow::BuildUi() {
   // Toolbar: close tab, new tab, then the address bar, which takes the rest of
   // the width. The actions stay visible even when many tabs overflow the strip.
-  address_bar_ = CefTextfield::CreateTextfield(new AddressBarDelegate(
-      [this](const std::string& input) { NavigateActiveTab(input); }));
+  address_bar_ = CefTextfield::CreateTextfield(new FieldDelegate(
+      [this](CefRefPtr<CefTextfield> field, const CefKeyEvent& event) {
+        if (IsKeyDown(event, kReturnKeyCode)) {
+          NavigateActiveTab(field->GetText().ToString());
+          return true;
+        }
+        return HandleShortcut(event);
+      },
+      nullptr));
   address_bar_->SetPlaceholderText("Search or enter an address");
 
   CefBoxLayoutSettings row;
@@ -281,6 +365,33 @@ void BrowserWindow::BuildUi() {
   toolbar_->AddChildView(MakeButton("x", [this] { CloseActiveTab(); }));
   toolbar_->AddChildView(
       MakeButton("+", [this] { OpenTab(settings_.home_page); }));
+  struct ToolbarAction {
+    const char* label;
+    const char* tooltip;
+    std::function<void()> action;
+  };
+  const ToolbarAction actions[] = {
+      {"Private", "New private tab (Ctrl+Shift+N)",
+       [this] { OpenTab(settings_.home_page, true); }},
+      {"\xE2\x86\x90", "Back (Alt+Left)",
+       [this] {
+         if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) browser->GoBack();
+       }},
+      {"\xE2\x86\x92", "Forward (Alt+Right)",
+       [this] {
+         if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) browser->GoForward();
+       }},
+      {"\xE2\x86\xBB", "Reload (Ctrl+R)",
+       [this] {
+         if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) browser->Reload();
+       }},
+  };
+  for (const ToolbarAction& item : actions) {
+    CefRefPtr<CefLabelButton> button = MakeButton(item.label, item.action);
+    button->SetTooltipText(item.tooltip);
+    button->SetAccessibleName(item.tooltip);
+    toolbar_->AddChildView(button);
+  }
   toolbar_->AddChildView(address_bar_);
   bookmark_button_ =
       MakeButton(kStarEmpty, [this] { ToggleBookmarkForActiveTab(); });
@@ -296,6 +407,33 @@ void BrowserWindow::BuildUi() {
   tab_strip_->SetToBoxLayout(row);
   tab_strip_->SetBackgroundColor(settings_.toolbar_color);
 
+  // Find bar, shown by Ctrl+F: search field, match count, previous, next, close.
+  find_field_ = CefTextfield::CreateTextfield(new FieldDelegate(
+      [this](CefRefPtr<CefTextfield> field, const CefKeyEvent& event) {
+        if (IsKeyDown(event, kReturnKeyCode)) {
+          FindInPage(!(event.modifiers & EVENTFLAG_SHIFT_DOWN));
+          return true;
+        }
+        if (IsKeyDown(event, kKeyEscape)) {
+          HideFindBar();
+          return true;
+        }
+        return HandleShortcut(event);
+      },
+      [this](CefRefPtr<CefTextfield> field) { FindInPage(true); }));
+  find_field_->SetPlaceholderText("Find in page");
+  find_count_ = MakeButton("", [] {});
+  find_bar_ = CefPanel::CreatePanel(new PanelColorDelegate(toolbar_color_));
+  CefRefPtr<CefBoxLayout> find_layout = find_bar_->SetToBoxLayout(row);
+  find_bar_->SetBackgroundColor(settings_.toolbar_color);
+  find_bar_->AddChildView(find_field_);
+  find_bar_->AddChildView(find_count_);
+  find_bar_->AddChildView(MakeButton("\xE2\x86\x91", [this] { FindInPage(false); }));
+  find_bar_->AddChildView(MakeButton("\xE2\x86\x93", [this] { FindInPage(true); }));
+  find_bar_->AddChildView(MakeButton("x", [this] { HideFindBar(); }));
+  find_layout->SetFlexForView(find_field_, 1);
+  find_bar_->SetVisible(false);
+
   content_ = CefPanel::CreatePanel(nullptr);
   content_->SetToFillLayout();
 
@@ -307,26 +445,37 @@ void BrowserWindow::BuildUi() {
   CefRefPtr<CefBoxLayout> root_layout = root->SetToBoxLayout(column);
   root->AddChildView(toolbar_);
   root->AddChildView(tab_strip_);
+  root->AddChildView(find_bar_);
   root->AddChildView(content_);
   root_layout->SetFlexForView(content_, 1);
 
   window_->AddChildView(root);
 }
 
-void BrowserWindow::OpenTab(const std::string& url) {
+void BrowserWindow::OpenTab(const std::string& url, bool is_private) {
   const int id = next_tab_id_++;
+
+  // An empty cache path keeps cookies, storage and cache in memory, so they
+  // are gone when the browser closes.
+  if (is_private && !private_context_) {
+    private_context_ =
+        CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr);
+  }
 
   CefRefPtr<CefClient> client(new PawNetClient(this, id));
   CefRefPtr<CefBrowserView> view = CefBrowserView::CreateBrowserView(
-      client, url, CefBrowserSettings(), nullptr, nullptr,
-      new AlloyBrowserViewDelegate);
+      client, url, CefBrowserSettings(), nullptr,
+      is_private ? private_context_ : nullptr, new AlloyBrowserViewDelegate);
 
   CefRefPtr<CefLabelButton> button = MakeButton(
       kNewTabTitle, [this, id] { ActivateTab(IndexOfTab(id)); });
 
   tab_strip_->AddChildViewAt(button, static_cast<int>(tabs_.size()));
   content_->AddChildView(view);
-  tabs_.push_back({id, url, "", view, button});
+  if (is_private) {
+    button->SetBackgroundColor(kPrivateTabBackground);
+  }
+  tabs_.push_back({id, url, "", view, button, is_private});
   ++open_browsers_;
 
   ActivateTab(tabs_.size() - 1);
@@ -336,14 +485,21 @@ void BrowserWindow::ActivateTab(size_t index) {
   if (index >= tabs_.size()) {
     return;
   }
+  // A search belongs to the page it was made in.
+  if (index != active_tab_ && find_bar_->IsVisible()) {
+    HideFindBar();
+  }
   active_tab_ = index;
 
   for (size_t i = 0; i < tabs_.size(); ++i) {
     const bool active = i == index;
     tabs_[i].view->SetVisible(active);
-    tabs_[i].button->SetTextColor(
-        CEF_BUTTON_STATE_NORMAL,
-        active ? settings_.active_tab_color : settings_.inactive_tab_color);
+    cef_color_t text =
+        active ? settings_.active_tab_color : settings_.inactive_tab_color;
+    if (tabs_[i].is_private) {
+      text = active ? kPrivateTabText : (kPrivateTabText & 0x00FFFFFF) | 0xA0000000;
+    }
+    tabs_[i].button->SetTextColor(CEF_BUTTON_STATE_NORMAL, text);
   }
 
   address_bar_->SetText(tabs_[index].url);
@@ -359,6 +515,13 @@ void BrowserWindow::CloseActiveTab() {
   // before this function returns.
   CefRefPtr<BrowserWindow> keep_alive(this);
 
+  const Tab& closing = tabs_[active_tab_];
+  if (!closing.is_private && !closing.url.empty()) {
+    closed_tabs_.push_back(closing.url);
+    if (closed_tabs_.size() > kMaxClosedTabs) {
+      closed_tabs_.erase(closed_tabs_.begin());
+    }
+  }
   RemoveTabAndShowNeighbour(active_tab_);
   if (tabs_.empty()) {
     window_->Close();
@@ -434,7 +597,8 @@ void BrowserWindow::OnPageLoaded(int tab_id, const std::string& url) {
   // Only web pages are recorded: not internal pages, files or data: URLs.
   const bool web_page =
       url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0;
-  if (index == tabs_.size() || !settings_.history || !web_page) {
+  if (index == tabs_.size() || !settings_.history || !web_page ||
+      tabs_[index].is_private) {
     return;
   }
   std::string error;
@@ -461,7 +625,7 @@ void BrowserWindow::OnTitleChanged(int tab_id, const std::string& title) {
     return;
   }
   tabs_[index].title = title;
-  if (settings_.history && !title.empty()) {
+  if (settings_.history && !title.empty() && !tabs_[index].is_private) {
     std::string error;
     if (!UpdateLatestHistoryTitle(tabs_[index].url, title, &error)) {
       std::cerr << error << "\n";
@@ -525,4 +689,189 @@ size_t BrowserWindow::IndexOfTab(int tab_id) const {
     }
   }
   return tabs_.size();
+}
+
+void BrowserWindow::OpenStartTabs() {
+  if (settings_.restore_session) {
+    const std::vector<std::string> urls = LoadSession();
+    for (const std::string& url : urls) {
+      OpenTab(url);
+    }
+    if (!urls.empty()) {
+      ActivateTab(0);
+      return;
+    }
+  }
+  OpenTab(settings_.home_page);
+}
+
+void BrowserWindow::OpenPopupTab(int opener_tab_id, const std::string& url) {
+  const size_t opener = IndexOfTab(opener_tab_id);
+  OpenTab(url, opener != tabs_.size() && tabs_[opener].is_private);
+}
+
+CefRefPtr<CefBrowser> BrowserWindow::ActiveBrowser() {
+  if (tabs_.empty()) {
+    return nullptr;
+  }
+  return tabs_[active_tab_].view->GetBrowser();
+}
+
+void BrowserWindow::Post(std::function<void()> task) {
+  CefPostTask(TID_UI, new CallbackTask(std::move(task)));
+}
+
+bool BrowserWindow::HandleShortcut(const CefKeyEvent& event) {
+  if (event.type != KEYEVENT_RAWKEYDOWN) {
+    return false;
+  }
+  const bool ctrl = event.modifiers & EVENTFLAG_CONTROL_DOWN;
+  const bool shift = event.modifiers & EVENTFLAG_SHIFT_DOWN;
+  const bool alt = event.modifiers & EVENTFLAG_ALT_DOWN;
+  const int key = event.windows_key_code;
+
+  std::function<void()> action;
+  if (ctrl && !shift && key == 'T') {
+    action = [this] { OpenTab(settings_.home_page); };
+  } else if (ctrl && shift && key == 'T') {
+    action = [this] { ReopenClosedTab(); };
+  } else if (ctrl && shift && key == 'N') {
+    action = [this] { OpenTab(settings_.home_page, true); };
+  } else if (ctrl && key == 'W') {
+    action = [this] { CloseActiveTab(); };
+  } else if (ctrl && key == 'L') {
+    action = [this] { FocusAddressBar(); };
+  } else if ((ctrl && key == 'R') || key == kKeyF5) {
+    action = [this] {
+      if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) browser->Reload();
+    };
+  } else if (ctrl && key == kKeyTab) {
+    action = [this, shift] { SelectTabOffset(shift ? -1 : 1); };
+  } else if (alt && key == kKeyLeft) {
+    action = [this] {
+      if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) browser->GoBack();
+    };
+  } else if (alt && key == kKeyRight) {
+    action = [this] {
+      if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) browser->GoForward();
+    };
+  } else if (ctrl && key == 'F') {
+    action = [this] { ShowFindBar(); };
+  } else if (ctrl && (key == kKeyPlus || key == kKeyPadPlus)) {
+    action = [this] { Zoom(kZoomStep); };
+  } else if (ctrl && (key == kKeyMinus || key == kKeyPadMinus)) {
+    action = [this] { Zoom(-kZoomStep); };
+  } else if (ctrl && key == '0') {
+    action = [this] { Zoom(0); };
+  } else if (key == kKeyF12) {
+    action = [this] { ShowDevTools(); };
+  } else if (key == kKeyEscape && find_bar_->IsVisible()) {
+    action = [this] { HideFindBar(); };
+  } else {
+    return false;
+  }
+  Post(std::move(action));
+  return true;
+}
+
+void BrowserWindow::SelectTabOffset(int offset) {
+  if (tabs_.empty()) {
+    return;
+  }
+  const int count = static_cast<int>(tabs_.size());
+  const int index = (static_cast<int>(active_tab_) + offset % count + count) % count;
+  ActivateTab(static_cast<size_t>(index));
+}
+
+void BrowserWindow::FocusAddressBar() {
+  address_bar_->RequestFocus();
+  address_bar_->SelectAll(false);
+}
+
+void BrowserWindow::ShowFindBar() {
+  find_bar_->SetVisible(true);
+  find_field_->RequestFocus();
+  find_field_->SelectAll(false);
+}
+
+void BrowserWindow::HideFindBar() {
+  if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) {
+    browser->GetHost()->StopFinding(true);
+  }
+  last_find_text_.clear();
+  find_count_->SetText("");
+  find_bar_->SetVisible(false);
+  if (!tabs_.empty()) {
+    tabs_[active_tab_].view->RequestFocus();
+  }
+}
+
+void BrowserWindow::FindInPage(bool forward) {
+  CefRefPtr<CefBrowser> browser = ActiveBrowser();
+  if (!browser) {
+    return;
+  }
+  const std::string text = find_field_->GetText().ToString();
+  if (text.empty()) {
+    browser->GetHost()->StopFinding(true);
+    last_find_text_.clear();
+    find_count_->SetText("");
+    return;
+  }
+  // Same text: move to the next match. New text: start a new search.
+  const bool find_next = text == last_find_text_;
+  last_find_text_ = text;
+  browser->GetHost()->Find(text, forward, /*matchCase=*/false, find_next);
+}
+
+void BrowserWindow::OnFindResult(int tab_id,
+                                 int active_match,
+                                 int match_count) {
+  if (tabs_.empty() || tabs_[active_tab_].id != tab_id ||
+      !find_bar_->IsVisible()) {
+    return;
+  }
+  // Until a match is selected (with Enter or the arrows), only the total is
+  // known.
+  std::string text;
+  if (match_count <= 0) {
+    text = "No matches";
+  } else if (active_match <= 0) {
+    text = std::to_string(match_count) +
+           (match_count == 1 ? " match" : " matches");
+  } else {
+    text = std::to_string(active_match) + " / " + std::to_string(match_count);
+  }
+  find_count_->SetText(text);
+}
+
+void BrowserWindow::Zoom(double delta) {
+  CefRefPtr<CefBrowser> browser = ActiveBrowser();
+  if (!browser) {
+    return;
+  }
+  CefRefPtr<CefBrowserHost> host = browser->GetHost();
+  host->SetZoomLevel(delta == 0 ? 0 : host->GetZoomLevel() + delta);
+}
+
+void BrowserWindow::ShowDevTools() {
+  CefRefPtr<CefBrowser> browser = ActiveBrowser();
+  if (!browser) {
+    return;
+  }
+  // DevTools opens in its own window. CEF only supports the Chrome runtime
+  // for it.
+  CefWindowInfo window_info;
+  window_info.runtime_style = CEF_RUNTIME_STYLE_CHROME;
+  browser->GetHost()->ShowDevTools(window_info, nullptr, CefBrowserSettings(),
+                                   CefPoint());
+}
+
+void BrowserWindow::ReopenClosedTab() {
+  if (closed_tabs_.empty()) {
+    return;
+  }
+  const std::string url = closed_tabs_.back();
+  closed_tabs_.pop_back();
+  OpenTab(url);
 }

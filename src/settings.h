@@ -34,6 +34,8 @@ struct Settings {
   bool mascot = true;
   // Whether visited pages are recorded in history.json.
   bool history = true;
+  // Reopen the tabs of the last session instead of the home page.
+  bool restore_session = false;
   // Replaced entirely by the first "shortcut" line in the file.
   std::vector<Shortcut> shortcuts = {
       {"Wikipedia", "https://www.wikipedia.org/"},

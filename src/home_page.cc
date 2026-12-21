@@ -227,6 +227,7 @@ CefRefPtr<CefResourceHandler> PawNetSchemeHandlerFactory::HandleSave(
       "accent_color",      "home_layout",       "home_greeting",
       "toolbar_color",     "active_tab_color",  "inactive_tab_color",
       "paw_details",       "mascot",            "history",
+      "restore_session",
   };
   for (const char* key : kSimpleKeys) {
     const auto field = form.find(key);

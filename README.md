@@ -22,6 +22,11 @@ Early prototype:
 - [x] Paw details: faint paw prints behind internal pages and a paw cursor, can be turned off
 - [x] Fox mascot on the home page and in empty lists, can be turned off
 - [x] Internal pages share a sidebar (Home, Bookmarks, History, Downloads, Settings)
+- [x] Back, forward and reload buttons, and keyboard shortcuts (see below)
+- [x] Find in page (Ctrl+F) and page zoom
+- [x] Private tabs: cookies and storage kept in memory only, never recorded in history or the session
+- [x] Reopen closed tabs (Ctrl+Shift+T), restore the last session at startup (optional)
+- [x] Developer tools (F12)
 - [x] Bookmarks: a star in the toolbar adds or removes the current page; `pawnet://bookmarks` lists and removes them
 - [ ] Packaging
 
@@ -31,6 +36,21 @@ Known limitations of the prototype:
 - The tab strip does not scroll: with many tabs, the rightmost ones are clipped.
 - The download list only covers the current session, and downloads cannot be cancelled from it yet.
 - After a settings save with an error, the address shows `pawnet://settings/save`; reloading that page submits the form again.
+
+## Keyboard shortcuts
+
+| Keys                      | Action                         |
+|---------------------------|--------------------------------|
+| Ctrl+T / Ctrl+W           | New tab / close tab            |
+| Ctrl+Shift+T              | Reopen the last closed tab     |
+| Ctrl+Shift+N              | New private tab                |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab            |
+| Ctrl+L                    | Focus the address bar          |
+| Alt+Left / Alt+Right      | Back / forward                 |
+| Ctrl+R or F5              | Reload                         |
+| Ctrl+F, Enter, Shift+Enter, Esc | Find, next, previous, close |
+| Ctrl+= / Ctrl+- / Ctrl+0  | Zoom in / out / reset          |
+| F12                       | Developer tools                |
 
 ## Icon
 
@@ -83,6 +103,7 @@ and unknown or invalid lines are reported on stderr and skipped.
 | `paw_details`        | `on`                          | `on` or `off`: paw prints and paw cursor   |
 | `mascot`             | `on`                          | `on` or `off`: the fox mascot              |
 | `history`            | `on`                          | `on` or `off`: record visited pages        |
+| `restore_session`    | `off`                         | `on`: reopen the last tabs at startup      |
 | `shortcut`           | Wikipedia and GitHub          | `Name \| https://address`, one per line    |
 | `toolbar_color`      | `#F5F5F5`                     | Background of the toolbar and tab strip    |
 | `active_tab_color`   | `#1A1A1A`                     | Text color of the active tab               |

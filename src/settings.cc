@@ -77,6 +77,8 @@ bool ApplySetting(const std::string& key,
     return ParseOnOff(value, &settings->paw_details);
   } else if (key == "mascot") {
     return ParseOnOff(value, &settings->mascot);
+  } else if (key == "restore_session") {
+    return ParseOnOff(value, &settings->restore_session);
   } else if (key == "history") {
     return ParseOnOff(value, &settings->history);
   } else if (key == "toolbar_color") {
@@ -214,6 +216,7 @@ bool SaveSettings(const Settings& settings, std::string* error) {
       {"paw_details", settings.paw_details ? "on" : "off"},
       {"mascot", settings.mascot ? "on" : "off"},
       {"history", settings.history ? "on" : "off"},
+      {"restore_session", settings.restore_session ? "on" : "off"},
       {"toolbar_color", ColorToHex(settings.toolbar_color)},
       {"active_tab_color", ColorToHex(settings.active_tab_color)},
       {"inactive_tab_color", ColorToHex(settings.inactive_tab_color)},

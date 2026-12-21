@@ -874,6 +874,9 @@ std::string SettingsPageHtml(const Settings& settings, const Notice& notice) {
                                {{"centered", "Centred"}, {"top", "At the top"}},
                                settings.home_layout == HomeLayout::kTop ? "top"
                                                                         : "centered"));
+  html += SettingRow("Reopen my tabs", "Start where you left off, instead of the home page",
+                     Switch("restore_session", settings.restore_session,
+                            "Reopen my tabs"));
   html += SettingRow("Greeting and clock", "",
                      Switch("home_greeting", settings.home_greeting,
                             "Greeting and clock"));

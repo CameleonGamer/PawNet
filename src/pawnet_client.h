@@ -4,6 +4,8 @@
 #include "include/cef_client.h"
 #include "include/cef_display_handler.h"
 #include "include/cef_download_handler.h"
+#include "include/cef_find_handler.h"
+#include "include/cef_keyboard_handler.h"
 #include "include/cef_life_span_handler.h"
 #include "include/cef_load_handler.h"
 
@@ -14,7 +16,9 @@ class PawNetClient : public CefClient,
                      public CefLifeSpanHandler,
                      public CefDisplayHandler,
                      public CefDownloadHandler,
-                     public CefLoadHandler {
+                     public CefLoadHandler,
+                     public CefKeyboardHandler,
+                     public CefFindHandler {
  public:
   // |window| is kept alive until every client has received OnBeforeClose().
   PawNetClient(BrowserWindow* window, int tab_id);
@@ -24,6 +28,23 @@ class PawNetClient : public CefClient,
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+  CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
+  CefRefPtr<CefFindHandler> GetFindHandler() override { return this; }
+
+  // CefKeyboardHandler:
+  // Browser shortcuts (Ctrl+T, Ctrl+F...) are handled before the page sees them.
+  bool OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
+                     const CefKeyEvent& event,
+                     CefEventHandle os_event,
+                     bool* is_keyboard_shortcut) override;
+
+  // CefFindHandler:
+  void OnFindResult(CefRefPtr<CefBrowser> browser,
+                    int identifier,
+                    int count,
+                    const CefRect& selection_rect,
+                    int active_match_ordinal,
+                    bool final_update) override;
 
   // CefLoadHandler:
   // Called as soon as a navigation starts, so the address is right even when

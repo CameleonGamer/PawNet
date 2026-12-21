@@ -12,13 +12,14 @@ namespace {
 // inline so the window is not changed while CEF is still creating a browser.
 class OpenTabTask : public CefTask {
  public:
-  OpenTabTask(BrowserWindow* window, const std::string& url)
-      : window_(window), url_(url) {}
+  OpenTabTask(BrowserWindow* window, int opener_tab_id, const std::string& url)
+      : window_(window), opener_tab_id_(opener_tab_id), url_(url) {}
 
-  void Execute() override { window_->OpenTab(url_); }
+  void Execute() override { window_->OpenPopupTab(opener_tab_id_, url_); }
 
  private:
   BrowserWindow* const window_;
+  const int opener_tab_id_;
   const std::string url_;
 
   IMPLEMENT_REFCOUNTING(OpenTabTask);
@@ -43,7 +44,7 @@ bool PawNetClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
                                  CefRefPtr<CefDictionaryValue>& extra_info,
                                  bool* no_javascript_access) {
   // Open links such as target="_blank" in a tab instead of a native window.
-  CefPostTask(TID_UI, new OpenTabTask(window_, target_url.ToString()));
+  CefPostTask(TID_UI, new OpenTabTask(window_, tab_id_, target_url.ToString()));
   return true;  // Cancel the native popup.
 }
 
@@ -74,6 +75,22 @@ void PawNetClient::OnLoadEnd(CefRefPtr<CefBrowser> browser,
   if (frame->IsMain()) {
     window_->OnPageLoaded(tab_id_, frame->GetURL().ToString());
   }
+}
+
+bool PawNetClient::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
+                                 const CefKeyEvent& event,
+                                 CefEventHandle os_event,
+                                 bool* is_keyboard_shortcut) {
+  return window_->HandleShortcut(event);
+}
+
+void PawNetClient::OnFindResult(CefRefPtr<CefBrowser> browser,
+                                int identifier,
+                                int count,
+                                const CefRect& selection_rect,
+                                int active_match_ordinal,
+                                bool final_update) {
+  window_->OnFindResult(tab_id_, active_match_ordinal, count);
 }
 
 void PawNetClient::OnTitleChange(CefRefPtr<CefBrowser> browser,

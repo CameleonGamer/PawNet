@@ -48,6 +48,8 @@ set(PAWNET_SRCS
   src/pages.cc
   src/pages.h
   src/home_page.h
+  src/session.cc
+  src/session.h
   src/settings.cc
   src/settings.h
   )
