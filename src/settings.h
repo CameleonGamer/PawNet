@@ -30,6 +30,8 @@ struct Settings {
   bool home_greeting = true;
   // Paw prints in the background of internal pages, and a paw cursor on links.
   bool paw_details = true;
+  // The fox mascot on the home page and in empty lists.
+  bool mascot = true;
   // Whether visited pages are recorded in history.json.
   bool history = true;
   // Replaced entirely by the first "shortcut" line in the file.

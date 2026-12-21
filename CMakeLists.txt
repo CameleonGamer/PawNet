@@ -45,6 +45,8 @@ set(PAWNET_SRCS
   src/home_page.cc
   src/json_store.cc
   src/json_store.h
+  src/pages.cc
+  src/pages.h
   src/home_page.h
   src/settings.cc
   src/settings.h

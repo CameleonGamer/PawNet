@@ -20,6 +20,8 @@ Early prototype:
 - [x] Download list with progress (`pawnet://downloads`, opened from the toolbar button)
 - [x] History (`pawnet://history`): search and clear, can be turned off in the settings
 - [x] Paw details: faint paw prints behind internal pages and a paw cursor, can be turned off
+- [x] Fox mascot on the home page and in empty lists, can be turned off
+- [x] Internal pages share a sidebar (Home, Bookmarks, History, Downloads, Settings)
 - [x] Bookmarks: a star in the toolbar adds or removes the current page; `pawnet://bookmarks` lists and removes them
 - [ ] Packaging
 
@@ -79,6 +81,7 @@ and unknown or invalid lines are reported on stderr and skipped.
 | `home_layout`        | `centered`                    | `centered` or `top`                        |
 | `home_greeting`      | `on`                          | `on` or `off`: greeting and clock          |
 | `paw_details`        | `on`                          | `on` or `off`: paw prints and paw cursor   |
+| `mascot`             | `on`                          | `on` or `off`: the fox mascot              |
 | `history`            | `on`                          | `on` or `off`: record visited pages        |
 | `shortcut`           | Wikipedia and GitHub          | `Name \| https://address`, one per line    |
 | `toolbar_color`      | `#F5F5F5`                     | Background of the toolbar and tab strip    |

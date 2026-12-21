@@ -75,6 +75,8 @@ bool ApplySetting(const std::string& key,
     return ParseOnOff(value, &settings->home_greeting);
   } else if (key == "paw_details") {
     return ParseOnOff(value, &settings->paw_details);
+  } else if (key == "mascot") {
+    return ParseOnOff(value, &settings->mascot);
   } else if (key == "history") {
     return ParseOnOff(value, &settings->history);
   } else if (key == "toolbar_color") {
@@ -210,6 +212,7 @@ bool SaveSettings(const Settings& settings, std::string* error) {
        settings.home_layout == HomeLayout::kTop ? "top" : "centered"},
       {"home_greeting", settings.home_greeting ? "on" : "off"},
       {"paw_details", settings.paw_details ? "on" : "off"},
+      {"mascot", settings.mascot ? "on" : "off"},
       {"history", settings.history ? "on" : "off"},
       {"toolbar_color", ColorToHex(settings.toolbar_color)},
       {"active_tab_color", ColorToHex(settings.active_tab_color)},
