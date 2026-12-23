@@ -2,7 +2,7 @@ name: Build PawBrowser APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, mobile ]
   workflow_dispatch:
 
 jobs:
