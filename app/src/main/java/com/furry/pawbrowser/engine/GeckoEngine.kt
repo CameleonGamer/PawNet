@@ -12,6 +12,7 @@ import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.WebResponse
 import java.util.UUID
 
 object GeckoRuntimeProvider {
@@ -53,7 +54,11 @@ class BrowserTab(
     var canGoForward by mutableStateOf(false)
 }
 
-class TabManager(private val runtime: GeckoRuntime) {
+class TabManager(
+    private val runtime: GeckoRuntime,
+    private val onPageVisited: (title: String, url: String, isPrivate: Boolean) -> Unit,
+    private val onDownloadRequested: (downloadUrl: String, pageUrl: String, mimeType: String?) -> Unit
+) {
     val tabs = mutableStateListOf<BrowserTab>()
     var activeTabIndex by mutableIntStateOf(0)
         private set
@@ -105,6 +110,9 @@ class TabManager(private val runtime: GeckoRuntime) {
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 tab.isLoading = false
                 tab.progress = 100
+                if (success && !tab.isHome && tab.url.isNotBlank()) {
+                    onPageVisited(tab.title, tab.url, tab.isPrivate)
+                }
             }
 
             override fun onProgressChange(session: GeckoSession, progress: Int) {
@@ -116,6 +124,14 @@ class TabManager(private val runtime: GeckoRuntime) {
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 if (!title.isNullOrBlank()) {
                     tab.title = title
+                }
+            }
+
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                val uri = response.uri
+                if (uri.isNotBlank()) {
+                    val mime = response.headers["Content-Type"] ?: response.headers["content-type"]
+                    onDownloadRequested(uri, tab.url, mime)
                 }
             }
         }

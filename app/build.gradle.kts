@@ -12,11 +12,10 @@ android {
         applicationId = "com.furry.pawbrowser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-gecko"
+        versionCode = 3
+        versionName = "0.3.0-nextgen"
 
         ndk {
-            // Keep APK size reasonable (~50 MB) for modern Android phones
             abiFilters += listOf("arm64-v8a")
         }
     }
@@ -58,4 +57,7 @@ dependencies {
 
     // Mozilla GeckoView (Firefox Engine)
     implementation("org.mozilla.geckoview:geckoview:131.0.+")
+
+    // ZXing Core for QR Code theme sharing
+    implementation("com.google.zxing:core:3.5.3")
 }

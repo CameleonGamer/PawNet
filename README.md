@@ -1,9 +1,11 @@
-# PawBrowser v0.2 — Moteur Firefox (GeckoView)
+# PawBrowser v0.3 — Next-Gen Furry Browser (Firefox / GeckoView)
 
-Navigateur mobile Android (Kotlin + Jetpack Compose + **Mozilla GeckoView**) conçu pour la communauté furry, avec fourrure interactive au toucher, multi-onglets et mode privé isolé.
+Navigateur mobile Android (Kotlin + Jetpack Compose + **Mozilla GeckoView**) conçu pour les furrys.
 
-## Nouveautés v0.2
-- **Moteur Firefox (GeckoView 131+)** : rendu indépendant, anti-tracking et Safe Browsing Mozilla activés par défaut.
-- **Multi-onglets + Vrai Mode Privé (`GeckoEngine.kt`, `TabsSheet.kt`)** : sessions Gecko séparées, ouverture automatique des liens en nouvel onglet, fermeture rapide de tous les onglets privés.
-- **Studio Fursona enrichi** : ajout d'un champ code HEX libre en plus des palettes rapides, export/import JSON et sauvegarde persistante.
-- **Build optimisé `arm64-v8a`** : APK maintenu autour de ~50 Mo et compilé automatiquement sur GitHub Actions (`main`, `master`, `mobile`).
+## Nouveautés v0.3
+- **Fourrure GPU « Next-Gen » (`FurCanvas.kt`)** : shader AGSL multi-couches avec reflets peluche (Android 13+) + physique de caresse persistante (tu peux lisser ou ébouriffer les poils) et fallback fluide pour Android 8–12.
+- **Studio Fursona V2 (`CustomizerSheet.kt`, `PawComponents.kt`)** : roue chromatique HSV interactive, **multi-profils de fursonas**, nouveaux motifs **Galaxie** et **Léopard**, boutons coussinets, et partage par **QR Code** + JSON.
+- **Navigateur quotidien + Fonctions Furry (`BrowserStorage.kt`, `LibrarySheet.kt`, `ShakeDetector.kt`, `SmartArtDownloader.kt`)** :
+  - **Favoris & Historique** persistants (respectant le mode privé).
+  - **Safe Switch au secouement** du téléphone pour basculer instantanément en mode discret.
+  - **Téléchargement d'art intelligent** : classe automatiquement les fichiers par plateforme (FurAffinity, Bluesky, Toyhouse, e621…) dans `Downloads/PawBrowser/<Site>/` en conservant l'URL source.

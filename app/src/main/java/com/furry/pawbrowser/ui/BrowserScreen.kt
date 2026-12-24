@@ -2,7 +2,6 @@ package com.furry.pawbrowser.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,16 +10,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.furry.pawbrowser.engine.TabManager
+import com.furry.pawbrowser.model.BrowserStorage
 import com.furry.pawbrowser.model.FurTheme
 import org.mozilla.geckoview.GeckoView
 import java.net.URLEncoder
@@ -45,8 +47,13 @@ private val DefaultQuickLinks = listOf(
 @Composable
 fun BrowserScreen(
     tabManager: TabManager,
+    storage: BrowserStorage,
     theme: FurTheme,
-    onThemeChange: (FurTheme) -> Unit
+    profiles: List<FurTheme>,
+    snackbarHostState: SnackbarHostState,
+    onThemeChange: (FurTheme) -> Unit,
+    onSaveProfile: (FurTheme) -> Unit,
+    onDeleteProfile: (String) -> Unit
 ) {
     val activeTab = tabManager.activeTab
     var urlInput by remember(activeTab.id, activeTab.url, activeTab.isHome) {
@@ -54,7 +61,9 @@ fun BrowserScreen(
     }
     var showCustomizer by remember { mutableStateOf(false) }
     var showTabsSheet by remember { mutableStateOf(false) }
+    var showLibrarySheet by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val isBookmarked = !activeTab.isHome && storage.isBookmarked(activeTab.url)
 
     fun navigateTo(raw: String) {
         val trimmed = raw.trim()
@@ -78,6 +87,7 @@ fun BrowserScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
                 EarSilhouetteOverlay(
@@ -90,7 +100,7 @@ fun BrowserScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(68.dp)
+                        .height(70.dp)
                 ) {
                     InteractiveFurSurface(
                         theme = theme,
@@ -111,8 +121,8 @@ fun BrowserScreen(
                             onValueChange = { urlInput = it },
                             placeholder = {
                                 Text(
-                                    if (activeTab.isPrivate) "Recherche privée (Gecko)…"
-                                    else "Rechercher ou saisir une URL…"
+                                    if (activeTab.isPrivate) "Privé (Firefox)…"
+                                    else "Rechercher ou URL…"
                                 )
                             },
                             leadingIcon = if (activeTab.isPrivate) {
@@ -122,6 +132,19 @@ fun BrowserScreen(
                                         contentDescription = "Mode privé",
                                         tint = Color(0xFF7B2CBF)
                                     )
+                                }
+                            } else null,
+                            trailingIcon = if (!activeTab.isHome && activeTab.url.isNotBlank()) {
+                                {
+                                    IconButton(onClick = {
+                                        storage.toggleBookmark(activeTab.title, activeTab.url)
+                                    }) {
+                                        Icon(
+                                            imageVector = if (isBookmarked) Icons.Default.Star else Icons.Default.StarBorder,
+                                            contentDescription = "Favori",
+                                            tint = if (isBookmarked) Color(0xFFFFB703) else Color.DarkGray
+                                        )
+                                    }
                                 }
                             } else null,
                             singleLine = true,
@@ -139,8 +162,8 @@ fun BrowserScreen(
 
                         // Tab count switcher button
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.Black.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(13.dp),
+                            color = Color.Black.copy(alpha = 0.48f),
                             border = BorderStroke(1.5.dp, Color.White),
                             modifier = Modifier
                                 .size(38.dp)
@@ -156,33 +179,31 @@ fun BrowserScreen(
                             }
                         }
 
-                        // Quick Safe Mode switch
-                        IconButton(
-                            onClick = { onThemeChange(theme.copy(safeMode = !theme.safeMode)) },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.Black.copy(alpha = 0.35f))
+                        // Safe Mode Paw-Pad button
+                        PawPadButton(
+                            padColor = if (theme.safeMode) Color(0xFF8AB4F8) else theme.accent(),
+                            containerColor = Color.Black.copy(alpha = 0.42f),
+                            onClick = { onThemeChange(theme.copy(safeMode = !theme.safeMode)) }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Shield,
                                 contentDescription = "Safe Mode",
-                                tint = if (theme.safeMode) Color(0xFF8AB4F8) else Color.White
+                                tint = if (theme.safeMode) Color(0xFF8AB4F8) else Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
-                        // Open Fursona Customizer
-                        IconButton(
-                            onClick = { showCustomizer = true },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.Black.copy(alpha = 0.35f))
+                        // Studio Fursona Paw-Pad button
+                        PawPadButton(
+                            padColor = theme.primary(),
+                            containerColor = Color.Black.copy(alpha = 0.42f),
+                            onClick = { showCustomizer = true }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Palette,
-                                contentDescription = "Customiser",
-                                tint = theme.accent()
+                                contentDescription = "Studio Fursona",
+                                tint = theme.accent(),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -223,10 +244,16 @@ fun BrowserScreen(
                 )
                 NavigationBarItem(
                     selected = false,
+                    onClick = { showLibrarySheet = true },
+                    icon = { Icon(Icons.Default.Bookmarks, "Bibliothèque", tint = Color.White) },
+                    label = { Text("Biblio", color = Color.White) }
+                )
+                NavigationBarItem(
+                    selected = false,
                     onClick = { if (!activeTab.isHome) activeTab.session.reload() },
                     enabled = !activeTab.isHome,
                     icon = { Icon(Icons.Default.Refresh, "Actualiser", tint = Color.White) },
-                    label = { Text("Actualiser", color = Color.White) }
+                    label = { Text("Reload", color = Color.White) }
                 )
             }
         }
@@ -269,7 +296,10 @@ fun BrowserScreen(
     if (showCustomizer) {
         CustomizerSheet(
             theme = theme,
+            profiles = profiles,
             onThemeChange = onThemeChange,
+            onSaveProfile = onSaveProfile,
+            onDeleteProfile = onDeleteProfile,
             onDismiss = { showCustomizer = false }
         )
     }
@@ -279,6 +309,15 @@ fun BrowserScreen(
             tabManager = tabManager,
             theme = theme,
             onDismiss = { showTabsSheet = false }
+        )
+    }
+
+    if (showLibrarySheet) {
+        LibrarySheet(
+            storage = storage,
+            theme = theme,
+            onOpenUrl = { navigateTo(it) },
+            onDismiss = { showLibrarySheet = false }
         )
     }
 }
@@ -308,28 +347,36 @@ private fun HomeFurScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = Color.Black.copy(alpha = 0.50f)
+                color = Color.Black.copy(alpha = 0.52f)
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = when {
-                            theme.safeMode -> "Navigateur"
-                            isPrivate -> "PawBrowser • Mode Privé"
-                            else -> "PawBrowser"
-                        },
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!theme.safeMode) {
+                            PawPadIcon(padColor = theme.accent(), size = 24.dp)
+                        }
+                        Text(
+                            text = when {
+                                theme.safeMode -> "Navigateur"
+                                isPrivate -> "PawBrowser • Privé"
+                                else -> "PawBrowser • ${theme.name}"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
                     if (!theme.safeMode) {
                         Text(
                             text = if (isPrivate)
-                                "Session Gecko isolée • Anti-tracking actif"
+                                "GeckoView isolé • Anti-tracking actif"
                             else
-                                "Propulsé par GeckoView (Firefox) • Caresse l'écran !",
+                                "Fourrure GPU interactive • Secoue pour Safe Switch",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isPrivate) Color(0xFFE0AAFF) else theme.accent()
                         )
@@ -339,7 +386,7 @@ private fun HomeFurScreen(
 
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = Color.Black.copy(alpha = 0.50f),
+                color = Color.Black.copy(alpha = 0.52f),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
