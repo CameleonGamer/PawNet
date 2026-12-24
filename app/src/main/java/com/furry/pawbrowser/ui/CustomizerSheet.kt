@@ -12,8 +12,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +28,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.furry.pawbrowser.model.BrushMode
 import com.furry.pawbrowser.model.EarStyle
 import com.furry.pawbrowser.model.FurPattern
 import com.furry.pawbrowser.model.FurTheme
@@ -52,6 +56,7 @@ fun CustomizerSheet(
     var colorTarget by remember { mutableStateOf(ColorTarget.PRIMARY) }
     var profileName by remember(theme.id) { mutableStateOf(theme.name) }
     var showQrDialog by remember { mutableStateOf(false) }
+    var smoothSignal by remember { mutableIntStateOf(0) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -62,38 +67,88 @@ fun CustomizerSheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Header + Randomize button
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                PawPadIcon(padColor = theme.accent(), size = 28.dp)
-                Text(
-                    text = "Studio Fursona V2",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    PawPadIcon(padColor = theme.accent(), size = 28.dp)
+                    Text(
+                        text = "Studio Fursona",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = {
+                        val rand = FurTheme.randomFursona().copy(
+                            hapticsEnabled = theme.hapticsEnabled,
+                            shakeSafeSwitch = theme.shakeSafeSwitch,
+                            gpuShaderEnabled = theme.gpuShaderEnabled,
+                            safeMode = theme.safeMode
+                        )
+                        onThemeChange(rand)
+                        statusMessage = "Fursona aléatoire : ${rand.name} !"
+                    }
+                ) {
+                    Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Aléatoire")
+                }
             }
 
-            // Live Fur preview banner
+            // Live Fur preview banner with brush controls
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(82.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.5.dp, theme.accent(), RoundedCornerShape(18.dp))
+                    .height(104.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .border(1.5.dp, theme.accent(), RoundedCornerShape(20.dp))
             ) {
-                InteractiveFurSurface(theme = theme, interactive = true)
+                InteractiveFurSurface(
+                    theme = theme,
+                    interactive = true,
+                    smoothResetSignal = smoothSignal
+                )
                 Text(
-                    text = "Caresse l'aperçu en direct !",
+                    text = "Caresse l'aperçu (${theme.brushMode.label}) !",
                     color = Color.White,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 6.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                        .background(Color.Black.copy(alpha = 0.50f))
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
                 )
+            }
+
+            // Brush Mode + Smooth button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BrushMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = theme.brushMode == mode,
+                        onClick = { onThemeChange(theme.copy(brushMode = mode)) },
+                        leadingIcon = { Icon(Icons.Default.Brush, null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(mode.label) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedButton(onClick = { smoothSignal++ }) {
+                    Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Lisser")
+                }
             }
 
             // Saved Fursona Profiles
@@ -146,7 +201,7 @@ fun CustomizerSheet(
                 }
             }
 
-            // Quick Presets
+            // Presets
             Text("Modèles rapides", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(FurTheme.Presets) { preset ->
@@ -156,7 +211,10 @@ fun CustomizerSheet(
                             onThemeChange(
                                 preset.copy(
                                     id = UUID.randomUUID().toString(),
-                                    safeMode = theme.safeMode
+                                    safeMode = theme.safeMode,
+                                    hapticsEnabled = theme.hapticsEnabled,
+                                    shakeSafeSwitch = theme.shakeSafeSwitch,
+                                    gpuShaderEnabled = theme.gpuShaderEnabled
                                 )
                             )
                         },
@@ -222,7 +280,20 @@ fun CustomizerSheet(
                 }
             }
 
-            // Sliders
+            // Material & Fur Shader Sliders
+            Text("Matière & Reflets (Shader GPU)", style = MaterialTheme.typography.labelLarge)
+            SliderRow("Soyeux / Reflet (Sheen)", theme.sheen, 0f..1f) {
+                onThemeChange(theme.copy(sheen = it))
+            }
+            SliderRow("Iridescence (Holographique)", theme.iridescence, 0f..1f) {
+                onThemeChange(theme.copy(iridescence = it))
+            }
+            SliderRow("Touffes (Clumping)", theme.clumping, 0f..1f) {
+                onThemeChange(theme.copy(clumping = it))
+            }
+            SliderRow("Frisottis (Frizz)", theme.frizz, 0f..1f) {
+                onThemeChange(theme.copy(frizz = it))
+            }
             SliderRow("Longueur du poil", theme.furLength, 0.2f..1.0f) {
                 onThemeChange(theme.copy(furLength = it))
             }
@@ -234,7 +305,7 @@ fun CustomizerSheet(
             }
 
             // Switches
-            ToggleRow("Shader GPU peluche (Android 13+)", theme.gpuShaderEnabled) {
+            ToggleRow("Shader GPU peluche 10 couches (Android 13+)", theme.gpuShaderEnabled) {
                 onThemeChange(theme.copy(gpuShaderEnabled = it))
             }
             ToggleRow("Vibrations haptiques au toucher", theme.hapticsEnabled) {
@@ -320,7 +391,7 @@ fun CustomizerSheet(
                         )
                     }
                     Text(
-                        text = "Scanne ce QR code (ou copie le JSON) pour partager ton fursona sur Discord, Telegram ou Bluesky.",
+                        text = "Partage ce QR code ou le JSON sur Discord, Telegram ou Bluesky pour importer ton fursona !",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }

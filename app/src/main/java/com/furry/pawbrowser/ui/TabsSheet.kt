@@ -44,11 +44,17 @@ fun TabsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Onglets (${tabManager.tabs.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PawPadIcon(padColor = theme.accent(), size = 24.dp)
+                    Text(
+                        text = "Onglets (${tabManager.tabs.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
                 if (hasPrivateTabs) {
                     TextButton(onClick = { tabManager.closeAllPrivateTabs() }) {
@@ -98,7 +104,7 @@ fun TabsSheet(
                 itemsIndexed(tabManager.tabs, key = { _, tab -> tab.id }) { index, tab ->
                     val isSelected = index == tabManager.activeTabIndex
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color = when {
                             tab.isPrivate -> Color(0xFF2B1342)
                             isSelected -> theme.secondary()
@@ -125,12 +131,18 @@ fun TabsSheet(
                                     tint = Color(0xFFE0AAFF),
                                     modifier = Modifier.padding(end = 10.dp)
                                 )
+                            } else {
+                                PawPadIcon(
+                                    padColor = if (isSelected) theme.accent() else Color.White.copy(alpha = 0.45f),
+                                    size = 18.dp,
+                                    modifier = Modifier.padding(end = 10.dp)
+                                )
                             }
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (tab.isHome) {
-                                        if (tab.isPrivate) "Accueil privé" else "Page d'accueil"
+                                        if (tab.isPrivate) "Accueil privé" else "Tanière (Accueil)"
                                     } else {
                                         tab.title
                                     },

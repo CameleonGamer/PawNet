@@ -1,9 +1,13 @@
-name: Build PawBrowser APK
+name: Build & Release PawBrowser
 
 on:
   push:
-    branches: [ main, master, Mobile ]
+    branches: [ main, master, mobile ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -24,11 +28,29 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build Release APK
+        run: gradle assembleRelease --stacktrace
+
+      - name: Rename Release APK
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk PawBrowser-v1.0.0-arm64.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pawbrowser-v0.3-nextgen-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: PawBrowser-v1.0.0-apk
+          path: PawBrowser-v1.0.0-arm64.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "PawBrowser ${{ github.ref_name }} — Furry Edition"
+          body: |
+            ## PawBrowser ${{ github.ref_name }} (Moteur Firefox / GeckoView)
+            - **Fourrure GPU Next-Gen (AGSL)** : 10 couches shell-textured avec Depth AO, reflets soyeux anisotropes (Kajiya-Kay / Marschner), iridescence thin-film, touffes (clumping), frisottis (frizz) et ACES tone mapping.
+            - **Brosse interactive** : modes *Coiffer* et *Ébouriffer*, retour élastique doux et bouton *Lisser*.
+            - **Interface 100% Furry** : cartes peluche translucides, barre de navigation coussinets, oreilles expressives (Loup, Renard, Chat, Lapin, Dragon, Protogen), badge fursona et liens communauté.
+            - **Studio Fursona V3** : presets (Tabby, Snow Leopard, Neon Fox, Iridescent Dragon, Galaxy Wolf, Velvet Moss…), motif Marbre, bouton Aléatoire, roue chromatique HSV, multi-profils et partage par QR Code.
+            - **Navigateur quotidien** : Firefox GeckoView, multi-onglets, mode privé isolé, favoris, historique, Safe Switch au secouement et téléchargement d'art trié par site.
+          files: PawBrowser-v1.0.0-arm64.apk

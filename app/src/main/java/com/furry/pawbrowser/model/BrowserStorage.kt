@@ -62,7 +62,6 @@ class BrowserStorage(context: Context) {
 
     fun recordHistory(title: String, url: String) {
         if (url.isBlank() || url == "about:blank") return
-        // Avoid consecutive duplicates
         if (history.firstOrNull()?.url == url) {
             if (title.isNotBlank() && history.first().title != title) {
                 history[0] = history[0].copy(title = title)

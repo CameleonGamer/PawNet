@@ -61,7 +61,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // Shake-to-Safe-Switch sensor
             DisposableEffect(furTheme.shakeSafeSwitch) {
                 if (furTheme.shakeSafeSwitch) {
                     val detector = ShakeDetector(this@MainActivity) {

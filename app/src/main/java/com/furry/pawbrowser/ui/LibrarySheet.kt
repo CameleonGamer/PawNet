@@ -39,11 +39,17 @@ fun LibrarySheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Bibliothèque",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PawPadIcon(padColor = theme.accent(), size = 24.dp)
+                Text(
+                    text = "Bibliothèque PawBrowser",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
             TabRow(selectedTabIndex = selectedTab) {
                 Tab(
@@ -77,7 +83,7 @@ fun LibrarySheet(
                         ) {
                             items(storage.bookmarks, key = { it.id }) { item ->
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -118,7 +124,7 @@ fun LibrarySheet(
                         ) {
                             items(storage.history, key = { it.id }) { item ->
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -146,7 +152,7 @@ fun LibrarySheet(
                         ) {
                             items(storage.downloads, key = { it.id }) { item ->
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier
                                         .fillMaxWidth()

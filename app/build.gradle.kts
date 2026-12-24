@@ -12,8 +12,8 @@ android {
         applicationId = "com.furry.pawbrowser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0-nextgen"
+        versionCode = 10
+        versionName = "1.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -22,6 +22,9 @@ android {
 
     buildTypes {
         release {
+            // Signed with debug key for immediate sideloading via GitHub Releases;
+            // replace with your own release keystore for Play Store distribution.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

@@ -18,12 +18,16 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import com.furry.pawbrowser.model.BrushMode
 import com.furry.pawbrowser.model.EarStyle
 import com.furry.pawbrowser.model.FurPattern
 import com.furry.pawbrowser.model.FurTheme
 import kotlinx.coroutines.isActive
 import kotlin.math.*
 
+// Inspired by MelodicBloom/fur-shader-playground (MIT):
+// 10-shell layered fur, Depth AO, tip taper, clumping, frizz, Kajiya-Kay + Marschner R/TRT sheen,
+// thin-film iridescence and ACES tone mapping, optimized in AGSL for mobile GPUs.
 private const val FUR_AGSL_SHADER = """
 uniform float2 iResolution;
 uniform float iTime;
@@ -37,11 +41,21 @@ uniform float iPattern;
 uniform float iFurLength;
 uniform float iFurDensity;
 uniform float iReactivity;
+uniform float iSheen;
+uniform float iIridescence;
+uniform float iClumping;
+uniform float iFrizz;
+uniform float iBrushMode;
 
 float hash21(float2 p) {
     p = fract(p * float2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
+}
+
+float2 hash22(float2 p) {
+    float n = sin(dot(p, float2(41.0, 289.0)));
+    return fract(float2(262144.0, 32768.0) * n);
 }
 
 float noise(float2 p) {
@@ -55,67 +69,160 @@ float noise(float2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+float fbm(float2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 3; i++) {
+        v += a * noise(p);
+        p *= 2.03;
+        a *= 0.5;
+    }
+    return v;
+}
+
+float3 thinFilm(float cosTheta, float strength) {
+    if (strength <= 0.01) return float3(0.0);
+    float phase = (1.0 - clamp(cosTheta, 0.0, 1.0)) * 7.5 + 1.2;
+    float3 irid = 0.5 + 0.5 * cos(phase + float3(0.0, 2.094, 4.188));
+    return irid * strength * 0.42;
+}
+
+float3 acesToneMap(float3 x) {
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
 float3 patternColor(float2 uv) {
     float3 p = iPrimary.rgb;
     float3 s = iSecondary.rgb;
     float3 a = iAccent.rgb;
 
     if (iPattern < 0.5) {
-        return mix(p, s, 0.15 * noise(uv * 6.0));
+        return mix(p, s, 0.14 * noise(uv * 7.0));
     } else if (iPattern < 1.5) {
-        float st = sin(uv.x * 22.0 + uv.y * 7.0 + noise(uv * 5.0) * 1.5);
-        return mix(p, a, smoothstep(0.15, 0.55, st));
+        float warp = fbm(uv * 5.5) * 1.4;
+        float st = sin(uv.x * 20.0 + uv.y * 6.5 + warp);
+        return mix(p, a, smoothstep(0.18, 0.58, st));
     } else if (iPattern < 2.5) {
-        float sp = sin(uv.x * 16.0) * cos(uv.y * 14.0);
-        return mix(p, a, smoothstep(0.32, 0.62, sp));
+        float sp = sin(uv.x * 16.0 + noise(uv * 6.0)) * cos(uv.y * 14.0);
+        return mix(p, a, smoothstep(0.30, 0.62, sp));
     } else if (iPattern < 3.5) {
-        return mix(p, a, clamp(uv.y + 0.15 * sin(uv.x * 4.0), 0.0, 1.0));
+        return mix(p, a, clamp(uv.y + 0.14 * sin(uv.x * 4.5), 0.0, 1.0));
     } else if (iPattern < 4.5) {
-        float nebula = noise(uv * 4.5 + float2(0.2, 0.1)) * 0.6 + noise(uv * 10.0) * 0.4;
-        float star = smoothstep(0.965, 0.995, hash21(floor(uv * 95.0)));
-        return mix(s, mix(p, a, nebula), 0.78) + float3(star * 0.9);
-    } else {
-        float2 cell = uv * 9.0;
+        float neb = fbm(uv * 4.5 + float2(0.2, 0.1));
+        float star = smoothstep(0.972, 0.996, hash21(floor(uv * 105.0)));
+        return mix(s, mix(p, a, neb), 0.80) + float3(star * 0.95);
+    } else if (iPattern < 5.5) {
+        float2 cell = uv * 9.5;
         float n1 = noise(cell);
-        float ring = smoothstep(0.50, 0.58, n1) - smoothstep(0.68, 0.76, n1);
-        return mix(p, mix(s, a, 0.55), clamp(ring * 1.35, 0.0, 1.0));
+        float ring = smoothstep(0.48, 0.57, n1) - smoothstep(0.68, 0.76, n1);
+        float core = smoothstep(0.68, 0.78, n1);
+        return mix(mix(p, s * 0.4, clamp(ring * 1.35, 0.0, 1.0)), a, core * 0.45);
+    } else {
+        // Marble
+        float m = sin((uv.x * 5.0 + uv.y * 3.0 + fbm(uv * 6.0) * 3.5) * 3.14159);
+        float vein = smoothstep(0.25, 0.85, abs(m));
+        return mix(a, mix(p, s, 0.35), vein);
     }
 }
 
 half4 main(float2 fragCoord) {
     float2 res = max(iResolution, float2(1.0, 1.0));
     float2 uv = fragCoord / res;
+    float aspect = res.x / res.y;
+    float2 uvAspect = float2(uv.x * aspect, uv.y);
 
-    // Touch combing distortion field
+    // Interactive comb / ruffle distortion field
     float2 toTouch = (fragCoord - iTouch) / max(res.x, res.y);
     float dist = length(toTouch);
-    float radius = 0.26;
+    float radius = 0.28;
     float influence = smoothstep(radius, 0.0, dist) * iTouchActive * iReactivity;
-    float2 flow = iTouchVel * 0.0022 * influence + normalize(toTouch + float2(0.0001)) * 0.012 * influence;
 
-    float densityScale = mix(55.0, 145.0, iFurDensity);
-    float lengthScale = mix(10.0, 3.2, iFurLength);
+    float2 combDir = iTouchVel * 0.0024;
+    float2 pushDir = normalize(toTouch + float2(0.0001)) * 0.022;
+    float2 flow = mix(combDir + pushDir * 0.35, pushDir * 1.4 - combDir * 0.4, iBrushMode) * influence;
 
-    float3 col = iSecondary.rgb * 0.65;
-    float3 pat = patternColor(uv - flow * 0.4);
+    // Clump grid (Voronoi-like tuft attraction)
+    float clumpFreq = mix(10.0, 26.0, iFurDensity);
+    float2 clumpCell = floor(uvAspect * clumpFreq);
+    float2 clumpCenter = (clumpCell + 0.5 + (hash22(clumpCell) - 0.5) * 0.65) / clumpFreq;
+    float2 toClump = (clumpCenter - uvAspect) * iClumping * 0.45;
 
-    // 4 plush shell layers for depth and silky highlights
-    for (int i = 0; i < 4; i++) {
-        float layer = float(i) / 3.0;
-        float2 offsetUv = uv - flow * (0.35 + layer * 1.45);
-        float2 furCoord = float2(offsetUv.x * densityScale, offsetUv.y * lengthScale + layer * 1.7);
-        float fiber = noise(furCoord + float2(sin(offsetUv.y * 8.0 + iTime * 0.4) * 0.35, 0.0));
-        float tip = smoothstep(0.32 - layer * 0.08, 0.85, fiber);
+    float strandFreq = mix(65.0, 170.0, iFurDensity);
+    float lengthFactor = mix(0.014, 0.055, iFurLength);
 
-        // Soft anisotropic plush sheen
-        float sheen = pow(max(0.0, 1.0 - abs(offsetUv.y - 0.35) * 1.6), 3.0) * (0.14 + 0.16 * layer);
-        float3 layerCol = mix(iSecondary.rgb * 0.7, pat, 0.45 + 0.55 * layer) + float3(sheen);
-        col = mix(col, layerCol, tip * (0.38 + 0.18 * layer));
+    // Light & view vectors for Kajiya-Kay + Marschner dual lobes
+    float3 L = normalize(float3(0.32, -0.58, 0.75));
+    float3 V = float3(0.0, 0.0, 1.0);
+    float3 H = normalize(L + V);
+
+    // Deep undercoat base
+    float3 col = iSecondary.rgb * 0.48;
+    float3 basePat = patternColor(uv - flow * 0.35);
+
+    // 10 layered shells from root (h=0) to tip (h=1)
+    for (int i = 0; i < 10; i++) {
+        float h = float(i) / 9.0;
+
+        // Gravity droop + comb displacement + frizz curl
+        float frizzWave = sin(uvAspect.y * 45.0 + float(i) * 1.3 + iTime * 0.6) * iFrizz * 0.008 * h;
+        float2 droop = float2(frizzWave, lengthFactor * h * h) + flow * (0.25 + h * 1.65) + toClump * h;
+        float2 sampleUv = uvAspect - droop;
+
+        // Strand cell & per-strand length/color jitter
+        float2 sGrid = sampleUv * float2(strandFreq, strandFreq * 0.42);
+        float2 sId = floor(sGrid);
+        float2 sLocal = fract(sGrid) - 0.5;
+        float jitter = hash21(sId);
+        float strandLen = 0.55 + jitter * 0.48;
+
+        // Tip taper: strands get thinner toward h=1
+        float radiusAtH = mix(0.48, 0.09, h);
+        float radialDist = length(sLocal * float2(1.0, 0.55));
+        float coverage = smoothstep(radiusAtH, radiusAtH * 0.25, radialDist) * step(h, strandLen);
+
+        if (coverage > 0.01) {
+            // Tangent along strand direction
+            float2 tangent2D = normalize(float2(frizzWave * 12.0 + flow.x * 18.0, 1.0) + float2(0.0001));
+            float3 T = normalize(float3(tangent2D.x, tangent2D.y, 0.35 + h * 0.4));
+
+            // Kajiya-Kay diffuse
+            float TdotL = dot(T, L);
+            float sinTL = sqrt(max(0.001, 1.0 - TdotL * TdotL));
+            float kkDiffuse = 0.35 + 0.65 * sinTL;
+
+            // Marschner-style dual specular lobes (primary R + shifted colored TRT)
+            float3 T_R = normalize(T + float3(0.0, 0.0, -0.14));
+            float3 T_TRT = normalize(T + float3(0.0, 0.0, 0.22));
+            float sinTH_R = sqrt(max(0.001, 1.0 - dot(T_R, H) * dot(T_R, H)));
+            float sinTH_TRT = sqrt(max(0.001, 1.0 - dot(T_TRT, H) * dot(T_TRT, H)));
+            float specR = pow(sinTH_R, 28.0) * iSheen * 0.55;
+            float specTRT = pow(sinTH_TRT, 10.0) * iSheen * 0.42;
+
+            // Depth AO (roots darker, tips brighter) + subtle rim & iridescence
+            float ao = mix(0.32, 1.08, pow(h, 0.75));
+            float3 pat = mix(basePat, patternColor(uv - droop * 0.5), 0.5);
+            float colorJitter = 0.90 + jitter * 0.20;
+            float3 strandAlbedo = mix(iSecondary.rgb * 0.65, pat * colorJitter, 0.35 + 0.65 * h);
+
+            float3 irid = thinFilm(sinTL, iIridescence) * (0.4 + 0.6 * h);
+            float3 lit = strandAlbedo * kkDiffuse * ao
+                       + float3(1.0) * specR * h
+                       + mix(strandAlbedo, iAccent.rgb, 0.65) * specTRT * h
+                       + irid * (0.35 + specTRT);
+
+            col = mix(col, lit, coverage * (0.36 + 0.28 * h));
+        }
     }
 
-    // Subtle glowing highlight under fingertip
-    col += iAccent.rgb * (influence * 0.18);
-    return half4(clamp(col, 0.0, 1.0), 1.0);
+    // Gentle tactile glow under fingertip
+    col += iAccent.rgb * (influence * 0.14);
+    col = acesToneMap(col * 1.15);
+    return half4(col, 1.0);
 }
 """
 
@@ -135,7 +242,8 @@ fun InteractiveFurSurface(
     theme: FurTheme,
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
-    isPrivateTint: Boolean = false
+    isPrivateTint: Boolean = false,
+    smoothResetSignal: Int = 0
 ) {
     if (theme.safeMode) {
         Canvas(modifier = modifier.fillMaxSize()) {
@@ -164,7 +272,7 @@ fun InteractiveFurSurface(
     }
 
     val strands = remember(theme.furDensity) {
-        val cols = (18 + (theme.furDensity * 28).toInt()).coerceIn(18, 46)
+        val cols = (18 + (theme.furDensity * 26).toInt()).coerceIn(18, 44)
         val rows = (8 + (theme.furDensity * 18).toInt()).coerceIn(8, 26)
         val list = ArrayList<FurStrand>(cols * rows)
         for (r in 0 until rows) {
@@ -174,8 +282,8 @@ fun InteractiveFurSurface(
                 val jitterY = (((seed shr 8) and 0xFF) / 255f - 0.5f) * (1f / rows)
                 val nx = ((c + 0.5f) / cols + jitterX).coerceIn(0f, 1f)
                 val ny = ((r + 0.5f) / rows + jitterY).coerceIn(0f, 1f)
-                val baseAngle = (Math.PI.toFloat() / 2f) + (((seed shr 16) and 0xFF) / 255f - 0.5f) * 0.42f
-                val lenScale = 0.72f + (((seed shr 24) and 0xFF) / 255f) * 0.58f
+                val baseAngle = (Math.PI.toFloat() / 2f) + (((seed shr 16) and 0xFF) / 255f - 0.5f) * 0.40f
+                val lenScale = 0.72f + (((seed shr 24) and 0xFF) / 255f) * 0.56f
                 val mix = (((r * 31 + c * 17) and 0xFF) / 255f)
                 list.add(FurStrand(nx, ny, baseAngle, lenScale, mix))
             }
@@ -193,7 +301,20 @@ fun InteractiveFurSurface(
     var canvasHeight by remember { mutableFloatStateOf(1f) }
     var lastHapticMs by remember { mutableLongStateOf(0L) }
 
-    // Battery-friendly physics loop: only triggers redraw while moving or fading touch
+    // Trigger smooth-out comb when user taps "Lisser"
+    LaunchedEffect(smoothResetSignal) {
+        if (smoothResetSignal > 0) {
+            for (s in strands) {
+                s.groomedAngle = 0f
+                s.angularVelocity = 0f
+            }
+            touchActive = 0f
+            touchVel = Offset.Zero
+            tick++
+        }
+    }
+
+    // Battery-friendly physics loop: only redraws while moving or relaxing comb
     LaunchedEffect(strands) {
         var lastFrameNs = System.nanoTime()
         while (isActive) {
@@ -203,22 +324,21 @@ fun InteractiveFurSurface(
                 var anyMoving = false
 
                 if (touchActive > 0.01f && lastTouch == null) {
-                    touchActive = (touchActive - dt * 2.4f).coerceAtLeast(0f)
-                    touchVel = Offset(touchVel.x * 0.88f, touchVel.y * 0.88f)
+                    touchActive = (touchActive - dt * 1.35f).coerceAtLeast(0f)
+                    touchVel = Offset(touchVel.x * 0.92f, touchVel.y * 0.92f)
                     anyMoving = true
                 }
 
                 for (s in strands) {
-                    // Groomed orientation relaxes slowly so you can comb/ruffle the plush
                     if (abs(s.groomedAngle) > 0.004f) {
-                        s.groomedAngle *= (1f - dt * 0.45f).coerceIn(0f, 1f)
+                        s.groomedAngle *= (1f - dt * 0.35f).coerceIn(0f, 1f)
                         anyMoving = true
                     }
                     val target = s.groomedAngle
                     val delta = s.angleOffset - target
                     if (abs(delta) > 0.002f || abs(s.angularVelocity) > 0.002f) {
                         val stiffness = 20f
-                        val damping = 6.2f
+                        val damping = 6.4f
                         val accel = -stiffness * delta - damping * s.angularVelocity
                         s.angularVelocity += accel * dt
                         s.angleOffset += s.angularVelocity * dt
@@ -235,7 +355,7 @@ fun InteractiveFurSurface(
     }
 
     val pointerMod = if (interactive) {
-        Modifier.pointerInput(strands, theme.touchReactivity, theme.hapticsEnabled) {
+        Modifier.pointerInput(strands, theme.touchReactivity, theme.hapticsEnabled, theme.brushMode) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
@@ -246,11 +366,12 @@ fun InteractiveFurSurface(
                         val dx = pos.x - prev.x
                         val dy = pos.y - prev.y
                         val speed = hypot(dx, dy)
-                        val radius = max(canvasWidth, canvasHeight) * 0.24f
+                        val radius = max(canvasWidth, canvasHeight) * 0.25f
                         val pushStrength = (0.4f + theme.touchReactivity * 1.45f)
+                        val isRuffle = theme.brushMode == BrushMode.RUFFLE
 
                         touchPos = pos
-                        touchVel = Offset(dx.coerceIn(-60f, 60f), dy.coerceIn(-60f, 60f))
+                        touchVel = Offset(dx.coerceIn(-70f, 70f), dy.coerceIn(-70f, 70f))
                         touchActive = 1f
 
                         for (s in strands) {
@@ -259,14 +380,14 @@ fun InteractiveFurSurface(
                             val dist = hypot(sx - pos.x, sy - pos.y)
                             if (dist < radius) {
                                 val falloff = 1f - (dist / radius)
-                                val dir = if (speed > 1.5f) {
+                                val dir = if (!isRuffle && speed > 1.5f) {
                                     atan2(dy, dx) - s.baseAngle
                                 } else {
-                                    if (sx < pos.x) -0.85f else 0.85f
+                                    if (sx < pos.x) -1.05f else 1.05f
                                 }
                                 val wrapped = atan2(sin(dir), cos(dir))
                                 s.angularVelocity += wrapped * falloff * pushStrength * 6.5f
-                                s.groomedAngle = (s.groomedAngle + wrapped * falloff * 0.35f).coerceIn(-1.25f, 1.25f)
+                                s.groomedAngle = (s.groomedAngle + wrapped * falloff * 0.42f).coerceIn(-1.35f, 1.35f)
                             }
                         }
                         tick++
@@ -303,7 +424,7 @@ fun InteractiveFurSurface(
         val primary = if (isPrivateTint) lerp(theme.primary(), Color(0xFF7B2CBF), 0.55f) else theme.primary()
         val accent = if (isPrivateTint) Color(0xFFE0AAFF) else theme.accent()
 
-        // Layer 1: GPU AGSL Plush Shader (Android 13+) or undercoat fallback
+        // Layer 1: GPU AGSL 10-shell Plush Shader (Android 13+)
         if (runtimeShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runtimeShader.setFloatUniform("iResolution", size.width, size.height)
             runtimeShader.setFloatUniform("iTime", animTime)
@@ -317,20 +438,25 @@ fun InteractiveFurSurface(
             runtimeShader.setFloatUniform("iFurLength", theme.furLength)
             runtimeShader.setFloatUniform("iFurDensity", theme.furDensity)
             runtimeShader.setFloatUniform("iReactivity", theme.touchReactivity)
+            runtimeShader.setFloatUniform("iSheen", theme.sheen)
+            runtimeShader.setFloatUniform("iIridescence", theme.iridescence)
+            runtimeShader.setFloatUniform("iClumping", theme.clumping)
+            runtimeShader.setFloatUniform("iFrizz", theme.frizz)
+            runtimeShader.setFloatUniform("iBrushMode", if (theme.brushMode == BrushMode.RUFFLE) 1f else 0f)
             drawRect(brush = ShaderBrush(runtimeShader))
         } else {
             drawRect(color = baseColor)
         }
 
-        // Layer 2: Interactive silky foreground tufts for crisp tactile response
+        // Layer 2: Interactive silky foreground tufts (crisp combing feedback + Android 8-12 fallback)
         val maxLen = (min(size.width, size.height) * 0.13f + 20f) * theme.furLength
-        val strokeW = (5.0f - theme.furDensity * 1.8f).coerceIn(2.0f, 5.0f)
-        val strandAlpha = if (runtimeShader != null) 0.58f else 0.90f
+        val strokeW = (4.8f - theme.furDensity * 1.8f).coerceIn(1.8f, 4.8f)
+        val strandAlpha = if (runtimeShader != null) 0.36f else 0.90f
 
         for (s in strands) {
             val sx = s.nx * size.width
             val sy = s.ny * size.height
-            val angle = s.baseAngle + s.angleOffset + sin((currentTick * 0.02f) + s.nx * 6f) * 0.012f
+            val angle = s.baseAngle + s.angleOffset + sin((currentTick * 0.02f) + s.nx * 6f) * 0.010f
             val len = maxLen * s.lengthScale
             val ex = sx + cos(angle) * len
             val ey = sy + sin(angle) * len
@@ -349,6 +475,7 @@ fun InteractiveFurSurface(
                         else -> primary
                     }
                 }
+                FurPattern.MARBLE -> lerp(primary, accent, abs(sin(s.nx * 12f + s.ny * 8f)))
             }
 
             drawLine(
@@ -374,12 +501,13 @@ fun EarSilhouetteOverlay(
         val h = size.height
         val outerColor = theme.primary()
         val innerColor = theme.accent()
+        val tipColor = theme.secondary()
 
         fun drawPair(leftOuter: Path, leftInner: Path, rightOuter: Path, rightInner: Path) {
             drawPath(leftOuter, color = outerColor)
-            drawPath(leftInner, color = innerColor.copy(alpha = 0.85f))
+            drawPath(leftInner, color = innerColor.copy(alpha = 0.88f))
             drawPath(rightOuter, color = outerColor)
-            drawPath(rightInner, color = innerColor.copy(alpha = 0.85f))
+            drawPath(rightInner, color = innerColor.copy(alpha = 0.88f))
         }
 
         when (theme.earStyle) {
@@ -390,10 +518,22 @@ fun EarSilhouetteOverlay(
                 val ri = Path().apply { moveTo(w * 0.80f, h); lineTo(w * 0.855f, h * 0.28f); lineTo(w * 0.89f, h); close() }
                 drawPair(lo, li, ro, ri)
             }
+            EarStyle.FOX -> {
+                val lo = Path().apply { moveTo(w * 0.06f, h); lineTo(w * 0.12f, 0f); lineTo(w * 0.25f, h); close() }
+                val li = Path().apply { moveTo(w * 0.10f, h); lineTo(w * 0.13f, h * 0.26f); lineTo(w * 0.21f, h); close() }
+                val ro = Path().apply { moveTo(w * 0.75f, h); lineTo(w * 0.88f, 0f); lineTo(w * 0.94f, h); close() }
+                val ri = Path().apply { moveTo(w * 0.79f, h); lineTo(w * 0.87f, h * 0.26f); lineTo(w * 0.90f, h); close() }
+                drawPair(lo, li, ro, ri)
+                // Dark fox ear tips
+                val lt = Path().apply { moveTo(w * 0.10f, h * 0.34f); lineTo(w * 0.12f, 0f); lineTo(w * 0.16f, h * 0.34f); close() }
+                val rt = Path().apply { moveTo(w * 0.84f, h * 0.34f); lineTo(w * 0.88f, 0f); lineTo(w * 0.90f, h * 0.34f); close() }
+                drawPath(lt, color = tipColor)
+                drawPath(rt, color = tipColor)
+            }
             EarStyle.CAT -> {
-                val lo = Path().apply { moveTo(w * 0.10f, h); lineTo(w * 0.15f, h * 0.15f); lineTo(w * 0.25f, h); close() }
+                val lo = Path().apply { moveTo(w * 0.10f, h); lineTo(w * 0.15f, h * 0.14f); lineTo(w * 0.25f, h); close() }
                 val li = Path().apply { moveTo(w * 0.13f, h); lineTo(w * 0.155f, h * 0.40f); lineTo(w * 0.21f, h); close() }
-                val ro = Path().apply { moveTo(w * 0.75f, h); lineTo(w * 0.85f, h * 0.15f); lineTo(w * 0.90f, h); close() }
+                val ro = Path().apply { moveTo(w * 0.75f, h); lineTo(w * 0.85f, h * 0.14f); lineTo(w * 0.90f, h); close() }
                 val ri = Path().apply { moveTo(w * 0.79f, h); lineTo(w * 0.845f, h * 0.40f); lineTo(w * 0.87f, h); close() }
                 drawPair(lo, li, ro, ri)
             }
@@ -439,6 +579,14 @@ fun EarSilhouetteOverlay(
                     close()
                 }
                 val ri = Path().apply { moveTo(w * 0.81f, h); lineTo(w * 0.91f, h * 0.35f); lineTo(w * 0.85f, h); close() }
+                drawPair(lo, li, ro, ri)
+            }
+            EarStyle.PROTOGEN -> {
+                // Sleek cybernetic fin-ears with glowing LED strips
+                val lo = Path().apply { moveTo(w * 0.07f, h); lineTo(w * 0.09f, h * 0.10f); lineTo(w * 0.25f, h * 0.65f); lineTo(w * 0.23f, h); close() }
+                val li = Path().apply { moveTo(w * 0.10f, h * 0.82f); lineTo(w * 0.11f, h * 0.30f); lineTo(w * 0.21f, h * 0.72f); close() }
+                val ro = Path().apply { moveTo(w * 0.93f, h); lineTo(w * 0.91f, h * 0.10f); lineTo(w * 0.75f, h * 0.65f); lineTo(w * 0.77f, h); close() }
+                val ri = Path().apply { moveTo(w * 0.90f, h * 0.82f); lineTo(w * 0.89f, h * 0.30f); lineTo(w * 0.79f, h * 0.72f); close() }
                 drawPair(lo, li, ro, ri)
             }
             EarStyle.NONE -> Unit
