@@ -7,6 +7,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
+import com.furry.pawbrowser.engine.GeckoRuntimeProvider
+import com.furry.pawbrowser.engine.TabManager
 import com.furry.pawbrowser.model.FurTheme
 import com.furry.pawbrowser.ui.BrowserScreen
 
@@ -15,9 +17,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        val runtime = GeckoRuntimeProvider.get(this)
         val initialTheme = FurTheme.load(this)
 
         setContent {
+            val tabManager = remember { TabManager(runtime) }
             var furTheme by remember { mutableStateOf(initialTheme) }
 
             MaterialTheme(
@@ -28,6 +32,7 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 BrowserScreen(
+                    tabManager = tabManager,
                     theme = furTheme,
                     onThemeChange = { updated ->
                         furTheme = updated

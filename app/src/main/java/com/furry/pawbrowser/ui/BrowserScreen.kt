@@ -1,11 +1,7 @@
 package com.furry.pawbrowser.ui
 
-import android.annotation.SuppressLint
-import android.graphics.Bitmap
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,6 +15,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,7 +27,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.furry.pawbrowser.engine.TabManager
 import com.furry.pawbrowser.model.FurTheme
+import org.mozilla.geckoview.GeckoView
 import java.net.URLEncoder
 
 private data class QuickLink(val title: String, val url: String)
@@ -43,20 +42,18 @@ private val DefaultQuickLinks = listOf(
     QuickLink("Wikipedia", "https://fr.wikipedia.org")
 )
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun BrowserScreen(
+    tabManager: TabManager,
     theme: FurTheme,
     onThemeChange: (FurTheme) -> Unit
 ) {
-    var showHome by remember { mutableStateOf(true) }
-    var currentUrl by remember { mutableStateOf("") }
-    var urlInput by remember { mutableStateOf("") }
-    var progress by remember { mutableIntStateOf(100) }
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
+    val activeTab = tabManager.activeTab
+    var urlInput by remember(activeTab.id, activeTab.url, activeTab.isHome) {
+        mutableStateOf(if (activeTab.isHome) "" else activeTab.url)
+    }
     var showCustomizer by remember { mutableStateOf(false) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var showTabsSheet by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
     fun navigateTo(raw: String) {
@@ -67,27 +64,22 @@ fun BrowserScreen(
             trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
             else -> "https://duckduckgo.com/?q=${URLEncoder.encode(trimmed, "UTF-8")}"
         }
-        showHome = false
-        currentUrl = target
         urlInput = target
-        webViewRef?.loadUrl(target)
+        tabManager.loadUrl(activeTab, target)
         focusManager.clearFocus()
     }
 
-    BackHandler(enabled = !showHome) {
-        val wv = webViewRef
-        if (wv != null && wv.canGoBack()) {
-            wv.goBack()
+    BackHandler(enabled = !activeTab.isHome) {
+        if (activeTab.canGoBack) {
+            activeTab.session.goBack()
         } else {
-            showHome = true
-            urlInput = ""
+            tabManager.goHome(activeTab)
         }
     }
 
     Scaffold(
         topBar = {
             Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
-                // Ear silhouette header
                 EarSilhouetteOverlay(
                     theme = theme,
                     modifier = Modifier
@@ -95,7 +87,6 @@ fun BrowserScreen(
                         .height(22.dp)
                 )
 
-                // Interactive fur toolbar
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -104,7 +95,8 @@ fun BrowserScreen(
                     InteractiveFurSurface(
                         theme = theme,
                         modifier = Modifier.matchParentSize(),
-                        interactive = true
+                        interactive = true,
+                        isPrivateTint = activeTab.isPrivate
                     )
 
                     Row(
@@ -117,12 +109,26 @@ fun BrowserScreen(
                         OutlinedTextField(
                             value = urlInput,
                             onValueChange = { urlInput = it },
-                            placeholder = { Text("Rechercher ou saisir une URL…") },
+                            placeholder = {
+                                Text(
+                                    if (activeTab.isPrivate) "Recherche privée (Gecko)…"
+                                    else "Rechercher ou saisir une URL…"
+                                )
+                            },
+                            leadingIcon = if (activeTab.isPrivate) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.VisibilityOff,
+                                        contentDescription = "Mode privé",
+                                        tint = Color(0xFF7B2CBF)
+                                    )
+                                }
+                            } else null,
                             singleLine = true,
                             shape = RoundedCornerShape(24.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = Color.White.copy(alpha = 0.92f),
-                                unfocusedContainerColor = Color.White.copy(alpha = 0.86f),
+                                focusedContainerColor = Color.White.copy(alpha = 0.94f),
+                                unfocusedContainerColor = Color.White.copy(alpha = 0.88f),
                                 focusedTextColor = Color.Black,
                                 unfocusedTextColor = Color.Black
                             ),
@@ -131,11 +137,31 @@ fun BrowserScreen(
                             modifier = Modifier.weight(1f)
                         )
 
+                        // Tab count switcher button
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Black.copy(alpha = 0.45f),
+                            border = BorderStroke(1.5.dp, Color.White),
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clickable { showTabsSheet = true }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = tabManager.tabs.size.toString(),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+
                         // Quick Safe Mode switch
                         IconButton(
                             onClick = { onThemeChange(theme.copy(safeMode = !theme.safeMode)) },
                             modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(Color.Black.copy(alpha = 0.35f))
                         ) {
                             Icon(
@@ -149,7 +175,8 @@ fun BrowserScreen(
                         IconButton(
                             onClick = { showCustomizer = true },
                             modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(Color.Black.copy(alpha = 0.35f))
                         ) {
                             Icon(
@@ -161,45 +188,44 @@ fun BrowserScreen(
                     }
                 }
 
-                if (!showHome && progress < 100) {
+                if (!activeTab.isHome && activeTab.isLoading && activeTab.progress < 100) {
                     LinearProgressIndicator(
-                        progress = { progress / 100f },
+                        progress = { activeTab.progress / 100f },
                         modifier = Modifier.fillMaxWidth(),
-                        color = theme.accent()
+                        color = if (activeTab.isPrivate) Color(0xFFE0AAFF) else theme.accent()
                     )
                 }
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = theme.secondary()) {
+            NavigationBar(
+                containerColor = if (activeTab.isPrivate) Color(0xFF1F0E33) else theme.secondary()
+            ) {
                 NavigationBarItem(
                     selected = false,
-                    onClick = { webViewRef?.goBack() },
-                    enabled = !showHome && canGoBack,
+                    onClick = { activeTab.session.goBack() },
+                    enabled = !activeTab.isHome && activeTab.canGoBack,
                     icon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Précédent", tint = Color.White) },
                     label = { Text("Retour", color = Color.White) }
                 )
                 NavigationBarItem(
                     selected = false,
-                    onClick = { webViewRef?.goForward() },
-                    enabled = !showHome && canGoForward,
+                    onClick = { activeTab.session.goForward() },
+                    enabled = !activeTab.isHome && activeTab.canGoForward,
                     icon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Suivant", tint = Color.White) },
                     label = { Text("Avancer", color = Color.White) }
                 )
                 NavigationBarItem(
-                    selected = showHome,
-                    onClick = {
-                        showHome = true
-                        urlInput = ""
-                    },
+                    selected = activeTab.isHome,
+                    onClick = { tabManager.goHome(activeTab) },
                     icon = { Icon(Icons.Default.Home, "Accueil", tint = theme.accent()) },
                     label = { Text("Accueil", color = Color.White) }
                 )
                 NavigationBarItem(
                     selected = false,
-                    onClick = { if (!showHome) webViewRef?.reload() },
-                    enabled = !showHome,
-                    icon = { Icon(Icons.Default.Refresh, "Recharger", tint = Color.White) },
+                    onClick = { if (!activeTab.isHome) activeTab.session.reload() },
+                    enabled = !activeTab.isHome,
+                    icon = { Icon(Icons.Default.Refresh, "Actualiser", tint = Color.White) },
                     label = { Text("Actualiser", color = Color.White) }
                 )
             }
@@ -210,49 +236,30 @@ fun BrowserScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (showHome) {
+            if (activeTab.isHome) {
                 HomeFurScreen(
                     theme = theme,
+                    isPrivate = activeTab.isPrivate,
                     onOpenUrl = { navigateTo(it) },
-                    onOpenCustomizer = { showCustomizer = true }
+                    onOpenCustomizer = { showCustomizer = true },
+                    onOpenPrivateTab = { tabManager.createTab(isPrivate = true, select = true) }
                 )
             } else {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.useWideViewPort = true
-                            settings.loadWithOverviewMode = true
-                            webViewClient = object : WebViewClient() {
-                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                    url?.let {
-                                        currentUrl = it
-                                        urlInput = it
-                                    }
-                                    canGoBack = view?.canGoBack() == true
-                                    canGoForward = view?.canGoForward() == true
-                                }
-
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    canGoBack = view?.canGoBack() == true
-                                    canGoForward = view?.canGoForward() == true
-                                }
-                            }
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                    progress = newProgress
-                                }
-                            }
-                            if (currentUrl.isNotEmpty()) {
-                                loadUrl(currentUrl)
-                            }
-                            webViewRef = this
+                        GeckoView(ctx).apply {
+                            setSession(activeTab.session)
                         }
                     },
-                    update = { wv ->
-                        webViewRef = wv
+                    update = { geckoView ->
+                        if (geckoView.session !== activeTab.session) {
+                            geckoView.releaseSession()
+                            geckoView.setSession(activeTab.session)
+                        }
+                    },
+                    onRelease = { geckoView ->
+                        geckoView.releaseSession()
                     }
                 )
             }
@@ -266,20 +273,30 @@ fun BrowserScreen(
             onDismiss = { showCustomizer = false }
         )
     }
+
+    if (showTabsSheet) {
+        TabsSheet(
+            tabManager = tabManager,
+            theme = theme,
+            onDismiss = { showTabsSheet = false }
+        )
+    }
 }
 
 @Composable
 private fun HomeFurScreen(
     theme: FurTheme,
+    isPrivate: Boolean,
     onOpenUrl: (String) -> Unit,
-    onOpenCustomizer: () -> Unit
+    onOpenCustomizer: () -> Unit,
+    onOpenPrivateTab: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        // Full interactive fur playground background
         InteractiveFurSurface(
             theme = theme,
             modifier = Modifier.matchParentSize(),
-            interactive = true
+            interactive = true,
+            isPrivateTint = isPrivate
         )
 
         Column(
@@ -291,32 +308,38 @@ private fun HomeFurScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = Color.Black.copy(alpha = 0.45f)
+                color = Color.Black.copy(alpha = 0.50f)
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (theme.safeMode) "Navigateur" else "PawBrowser",
-                        style = MaterialTheme.typography.headlineMedium,
+                        text = when {
+                            theme.safeMode -> "Navigateur"
+                            isPrivate -> "PawBrowser • Mode Privé"
+                            else -> "PawBrowser"
+                        },
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     if (!theme.safeMode) {
                         Text(
-                            text = "Caresse l'écran pour faire bouger la fourrure !",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = theme.accent()
+                            text = if (isPrivate)
+                                "Session Gecko isolée • Anti-tracking actif"
+                            else
+                                "Propulsé par GeckoView (Firefox) • Caresse l'écran !",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isPrivate) Color(0xFFE0AAFF) else theme.accent()
                         )
                     }
                 }
             }
 
-            // Quick links card
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = Color.Black.copy(alpha = 0.45f),
+                color = Color.Black.copy(alpha = 0.50f),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -337,7 +360,7 @@ private fun HomeFurScreen(
                             rowItems.forEach { link ->
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = theme.secondary().copy(alpha = 0.85f),
+                                    color = if (isPrivate) Color(0xFF3C1666) else theme.secondary().copy(alpha = 0.88f),
                                     modifier = Modifier
                                         .weight(1f)
                                         .clickable { onOpenUrl(link.url) }
@@ -356,12 +379,25 @@ private fun HomeFurScreen(
                         }
                     }
 
-                    Button(
-                        onClick = onOpenCustomizer,
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = theme.primary())
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Personnaliser ma fourrure", color = Color.White)
+                        Button(
+                            onClick = onOpenCustomizer,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = theme.primary())
+                        ) {
+                            Text("Studio Fursona", color = Color.White)
+                        }
+                        if (!isPrivate) {
+                            OutlinedButton(
+                                onClick = onOpenPrivateTab,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Onglet privé", color = Color.White)
+                            }
+                        }
                     }
                 }
             }

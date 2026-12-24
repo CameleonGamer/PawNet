@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,6 +38,7 @@ fun CustomizerSheet(
 ) {
     val clipboard = LocalClipboardManager.current
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var hexInput by remember { mutableStateOf("") }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -55,7 +55,6 @@ fun CustomizerSheet(
                 fontWeight = FontWeight.Bold
             )
 
-            // Presets
             Text("Thèmes rapides", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(FurTheme.Presets) { preset ->
@@ -67,7 +66,6 @@ fun CustomizerSheet(
                 }
             }
 
-            // Colors
             ColorRow("Couleur primaire (fourrure)", theme.primaryColor) {
                 onThemeChange(theme.copy(name = "Custom", primaryColor = it))
             }
@@ -78,7 +76,32 @@ fun CustomizerSheet(
                 onThemeChange(theme.copy(name = "Custom", accentColor = it))
             }
 
-            // Pattern
+            // Custom HEX input
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = hexInput,
+                    onValueChange = { hexInput = it },
+                    label = { Text("Code HEX libre (ex: #FF4081)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(onClick = {
+                    val parsed = FurTheme.parseHexColor(hexInput)
+                    if (parsed != null) {
+                        onThemeChange(theme.copy(name = "Custom", primaryColor = parsed))
+                        statusMessage = "Couleur primaire appliquée !"
+                    } else {
+                        statusMessage = "Code HEX invalide (ex: #FF4081)."
+                    }
+                }) {
+                    Text("Appliquer")
+                }
+            }
+
             Text("Motif de la fourrure", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(FurPattern.entries) { pattern ->
@@ -90,7 +113,6 @@ fun CustomizerSheet(
                 }
             }
 
-            // Ears
             Text("Oreilles de l'interface", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(EarStyle.entries) { ear ->
@@ -102,7 +124,6 @@ fun CustomizerSheet(
                 }
             }
 
-            // Sliders
             SliderRow("Longueur du poil", theme.furLength, 0.2f..1.0f) {
                 onThemeChange(theme.copy(furLength = it))
             }
@@ -113,7 +134,6 @@ fun CustomizerSheet(
                 onThemeChange(theme.copy(touchReactivity = it))
             }
 
-            // Switches
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -138,7 +158,6 @@ fun CustomizerSheet(
                 )
             }
 
-            // Share / Import JSON
             Text("Partager ton thème (JSON)", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -2,7 +2,6 @@ package com.furry.pawbrowser.model
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import org.json.JSONObject
 
 enum class FurPattern(val label: String) {
@@ -27,9 +26,9 @@ data class FurTheme(
     val accentColor: Long = 0xFFFFD166,
     val pattern: FurPattern = FurPattern.GRADIENT,
     val earStyle: EarStyle = EarStyle.WOLF,
-    val furLength: Float = 0.65f,       // 0.2f .. 1.0f
-    val furDensity: Float = 0.65f,      // 0.25f .. 1.0f
-    val touchReactivity: Float = 0.85f, // 0.2f .. 1.0f
+    val furLength: Float = 0.65f,
+    val furDensity: Float = 0.65f,
+    val touchReactivity: Float = 0.85f,
     val hapticsEnabled: Boolean = true,
     val safeMode: Boolean = false
 ) {
@@ -96,13 +95,14 @@ data class FurTheme(
             )
         )
 
-        private fun parseHexColor(hex: String, fallback: Long): Long {
+        fun parseHexColor(hex: String): Long? {
             return try {
                 val cleaned = hex.trim().removePrefix("#")
+                if (cleaned.length != 6 && cleaned.length != 8) return null
                 val value = cleaned.toLong(16)
-                if (cleaned.length <= 6) (0xFF000000L or value) else value
+                if (cleaned.length == 6) (0xFF000000L or value) else value
             } catch (_: Exception) {
-                fallback
+                null
             }
         }
 
@@ -111,9 +111,9 @@ data class FurTheme(
                 val obj = JSONObject(raw)
                 FurTheme(
                     name = obj.optString("name", "Custom Fursona"),
-                    primaryColor = parseHexColor(obj.optString("primaryColor", ""), 0xFFFF7A2F),
-                    secondaryColor = parseHexColor(obj.optString("secondaryColor", ""), 0xFF2B1B3D),
-                    accentColor = parseHexColor(obj.optString("accentColor", ""), 0xFFFFD166),
+                    primaryColor = parseHexColor(obj.optString("primaryColor", "")) ?: 0xFFFF7A2F,
+                    secondaryColor = parseHexColor(obj.optString("secondaryColor", "")) ?: 0xFF2B1B3D,
+                    accentColor = parseHexColor(obj.optString("accentColor", "")) ?: 0xFFFFD166,
                     pattern = runCatching { FurPattern.valueOf(obj.optString("pattern", "GRADIENT")) }
                         .getOrDefault(FurPattern.GRADIENT),
                     earStyle = runCatching { EarStyle.valueOf(obj.optString("earStyle", "WOLF")) }

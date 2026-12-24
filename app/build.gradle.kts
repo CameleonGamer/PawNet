@@ -12,8 +12,13 @@ android {
         applicationId = "com.furry.pawbrowser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-proto"
+        versionCode = 2
+        versionName = "0.2.0-gecko"
+
+        ndk {
+            // Keep APK size reasonable (~50 MB) for modern Android phones
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -50,4 +55,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // Mozilla GeckoView (Firefox Engine)
+    implementation("org.mozilla.geckoview:geckoview:131.0.+")
 }

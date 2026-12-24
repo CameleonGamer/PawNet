@@ -36,11 +36,12 @@ private class FurStrand(
 fun InteractiveFurSurface(
     theme: FurTheme,
     modifier: Modifier = Modifier,
-    interactive: Boolean = true
+    interactive: Boolean = true,
+    isPrivateTint: Boolean = false
 ) {
     if (theme.safeMode) {
         Canvas(modifier = modifier.fillMaxSize()) {
-            drawRect(color = theme.primary())
+            drawRect(color = if (isPrivateTint) Color(0xFF2D1E3E) else theme.primary())
         }
         return
     }
@@ -56,7 +57,6 @@ fun InteractiveFurSurface(
         }
     }
 
-    // Generate deterministic fur grid based on density
     val strands = remember(theme.furDensity) {
         val cols = (16 + (theme.furDensity * 26).toInt()).coerceIn(16, 42)
         val rows = (8 + (theme.furDensity * 18).toInt()).coerceIn(8, 26)
@@ -83,7 +83,6 @@ fun InteractiveFurSurface(
     var canvasHeight by remember { mutableFloatStateOf(1f) }
     var lastHapticMs by remember { mutableLongStateOf(0L) }
 
-    // Physics loop: smooth spring-back to resting fur orientation
     LaunchedEffect(strands) {
         var lastFrameNs = System.nanoTime()
         while (isActive) {
@@ -141,7 +140,6 @@ fun InteractiveFurSurface(
                         }
                         tick++
 
-                        // Subtle tactile petting feedback
                         val now = System.currentTimeMillis()
                         if (theme.hapticsEnabled && speed > 6f && now - lastHapticMs > 45L) {
                             lastHapticMs = now
@@ -166,16 +164,14 @@ fun InteractiveFurSurface(
     }
 
     Canvas(modifier = modifier.fillMaxSize().then(pointerMod)) {
-        // Read tick to trigger redraw when physics updates
         val currentTick = tick
         canvasWidth = size.width
         canvasHeight = size.height
 
-        val baseColor = theme.secondary()
-        val primary = theme.primary()
-        val accent = theme.accent()
+        val baseColor = if (isPrivateTint) lerp(theme.secondary(), Color(0xFF1A0933), 0.65f) else theme.secondary()
+        val primary = if (isPrivateTint) lerp(theme.primary(), Color(0xFF7B2CBF), 0.55f) else theme.primary()
+        val accent = if (isPrivateTint) Color(0xFFE0AAFF) else theme.accent()
 
-        // Undercoat background
         drawRect(color = baseColor)
 
         val maxLen = (min(size.width, size.height) * 0.14f + 22f) * theme.furLength
@@ -276,7 +272,6 @@ fun EarSilhouetteOverlay(
                 drawPair(lo, li, ro, ri)
             }
             EarStyle.DRAGON -> {
-                // Swept horns
                 val lo = Path().apply {
                     moveTo(w * 0.14f, h)
                     quadraticTo(w * 0.06f, h * 0.4f, w * 0.04f, 0f)
